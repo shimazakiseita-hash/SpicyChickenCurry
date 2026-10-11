@@ -11,6 +11,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/BallArray.msg"
   "msg/Score.msg"
   "action/MoveBall.action"
+  "action/ThrowBall.action"
   DEPENDENCIES geometry_msgs std_msgs
 )
 

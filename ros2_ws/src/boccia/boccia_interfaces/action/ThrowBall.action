@@ -1,0 +1,33 @@
+# ボールを 1 個つかんで投げる (段階 2、C3: アームを振って空中で離す)
+#
+# 一番簡単な投げ方: 腕をまっすぐ上に伸ばし、肩の上下の関節
+# (crane_x7_shoulder_revolute_part_tilt_joint) だけを後ろから前へ一定の速さで振り、
+# 決めた角度で指を開く. 向きは根元の旋回 (direction) で決め、振っている間は変えない.
+# 手首は前に 90° 曲げて指先を投げる向きに向け (手のひらがボールを後ろから押す)、
+# さらに 90° 回して指が左右 (投げる向きと直角) に開くようにする.
+#
+# tilt の角度: 0 で腕が真上、プラスで後ろ (コートと反対側)、マイナスで前 (コート側) に倒れる.
+
+# 投げるボール (ふつうはコートの外の「ボール置き場」にあるもの)
+Ball ball
+# 他のボール (つかみに行くときに避ける)
+Ball[] obstacles
+
+# 投げる向き [rad] (base_link の x 軸から反時計回り. 根元の旋回関節の角度になる)
+float64 direction
+# 振る速さ [rad/s] (肩の関節の角速度. 速いほど遠くへ飛ぶ)
+float64 swing_speed
+# 指を開く角度 [rad] (この tilt の角度を通るときに開く. 0 = 腕が真上)
+float64 release_tilt
+# 指を開く指令を、計算した時刻よりこれだけ早く出す [s] (指が開くまでの遅れを補う. 0 なら補わない)
+float64 release_lead
+---
+bool success
+string message
+# 指が実際に開き始めたときの tilt の角度 [rad] (release_tilt とのずれが、離すタイミングのずれ)
+float64 actual_release_tilt
+# 離した瞬間のボールの位置・速度から計算した、落ちる位置の予想 (base_link)
+geometry_msgs/Point predicted_landing
+---
+# 今どの段階か (check / approach / grasp / lift / windup / swing / home)
+string stage

@@ -6,7 +6,9 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
 
 注意: Gazebo の球には転がり抵抗が無い (SDF の velocity_decay も今の Gazebo では効かない).
 そのままでは少し押しただけで止まらずに転がり続けるので、代わりに Hydrodynamics プラグイン
-(本来は水中ロボット用) で速度に比例する抵抗をかけている (rolling_damping).
+(本来は水中ロボット用) で、ボールの回転に比例する抵抗をかけている (rolling_damping).
+転がるボールは回転が遅くなることで止まる. 並進 (飛んでいる間の動き) には抵抗をかけない
+(並進にかけると、ボールが回ったときに空中でも空気抵抗のように効き、落ちるのが遅くなる).
 本物の転がり抵抗とは性質が違う近似なので、段階 2 で転がる距離を扱うときは、
 実物のコートで測った転がり方に合うように値を調整すること.
 
@@ -19,7 +21,8 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
   base_z_in_gazebo: Gazebo のワールド座標で見た base_link の高さ (crane_x7_with_table の -z)
   remove_models:    取り除くモデル名のリスト
   mass, friction:   ボールの質量 [kg] (0 なら court.yaml の値) と摩擦係数
-  rolling_damping:  転がり抵抗の代わりの抵抗 [N/(m/s)] (上の注意を参照).
+  rolling_damping:  転がり抵抗の代わりの抵抗. 転がる速さ 1 m/s あたりの抵抗 [N] に相当する値
+                    (回転の抵抗 = rolling_damping × 半径^2) (上の注意を参照).
                     実物のミニボッチャのボールは柔らかくてほとんど転がらないので、強めにしている
 """
 
@@ -39,7 +42,7 @@ BALL_SDF = """<sdf version="1.9"><model name="{name}"><link name="link">
 <material><ambient>{color}</ambient><diffuse>{color}</diffuse></material></visual>
 </link>
 <plugin filename="gz-sim-hydrodynamics-system" name="gz::sim::systems::Hydrodynamics">
-<link_name>link</link_name><xU>{damp}</xU><yV>{damp}</yV><zW>0</zW>
+<link_name>link</link_name><xU>0</xU><yV>0</yV><zW>0</zW>
 <kP>{rdamp}</kP><mQ>{rdamp}</mQ><nR>{rdamp}</nR>
 <disable_coriolis>true</disable_coriolis><disable_added_mass>true</disable_added_mass>
 </plugin></model></sdf>"""
@@ -47,8 +50,9 @@ BALL_SDF = """<sdf version="1.9"><model name="{name}"><link name="link">
 
 class GazeboBallSpawner(Node):
 
-    def __init__(self):
-        super().__init__('gazebo_ball_spawner')
+    def __init__(self, **kwargs):
+        # kwargs (parameter_overrides など) は、ほかのスクリプトから使うとき用
+        super().__init__('gazebo_ball_spawner', **kwargs)
         for name, default in [
             ('scenario', ''), ('court_config', ''), ('world', 'default'),
             ('base_z_in_gazebo', 1.015), ('remove_models', ['wood_cube_5cm']),
@@ -91,7 +95,7 @@ class GazeboBallSpawner(Node):
             r = diameter / 2
             name = f'boccia_ball_{i}_{kind}'
             self.remove(name)
-            sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu, damp=-damping,
+            sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
                                   rdamp=-damping * r * r,
                                   color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない
             # 台にめり込まないよう 1 mm 浮かせて置く
