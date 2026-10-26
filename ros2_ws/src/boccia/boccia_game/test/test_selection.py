@@ -1,8 +1,11 @@
 """selection.py のテスト (ROS を起動せずに動く)."""
 
+import math
+
 import pytest
 from boccia_interfaces.msg import Ball
-from boccia_game.selection import choose_ball, choose_supply_ball, find_jack, throw_target
+from boccia_game.selection import (choose_ball, choose_game_target, choose_supply_ball, find_jack,
+                                   throw_target, unplayed_balls)
 
 TARGET = (0.35, 0.0)
 
@@ -76,3 +79,33 @@ def test_choose_supply_ball_and_throw_target():
     assert throw_target((0.40, 0.0), 0.07) == pytest.approx((0.33, 0.0))
     x, y = throw_target((0.30, 0.40), 0.10)
     assert (x, y) == pytest.approx((0.24, 0.32))
+
+
+COURT = (0.15, 0.55, -0.25, 0.25)
+SUPPLY_AREA = (0.0, 0.25, -0.45, -0.26)
+
+
+def test_unplayed_balls_are_in_supply_area_and_reachable():
+    balls = [make_ball(Ball.TYPE_RED, 0.30, 0.0), make_ball(Ball.TYPE_RED, 0.10, -0.38),
+             make_ball(Ball.TYPE_RED, 0.10, -0.30), make_ball(Ball.TYPE_BLUE, 0.10, -0.30),
+             make_ball(Ball.TYPE_RED, 0.40, 0.27),      # 投げたあとコートの外に転がり出たボール
+             make_ball(Ball.TYPE_RED, 0.24, -0.44)]     # 置き場の中だが届かない (根元から 0.50 m 以上)
+    left = unplayed_balls(balls, Ball.TYPE_RED, SUPPLY_AREA, max_reach=0.48)
+    assert left == [balls[2], balls[1]]           # 置き場の外・届かないもの・相手のものは除く。近い順
+
+
+def test_game_target_in_front_of_jack():
+    jack = make_ball(Ball.TYPE_JACK, 0.40, 0.0)
+    assert choose_game_target((0.40, 0.0), [jack], 0.07, 0.07, COURT, (0.2, 0.5)) == pytest.approx((0.33, 0.0))
+
+
+def test_game_target_goes_around_blocking_ball():
+    blocker = make_ball(Ball.TYPE_BLUE, 0.33, 0.0)       # ジャックの手前をふさいでいる
+    x, y = choose_game_target((0.40, 0.0), [blocker], 0.07, 0.07, COURT, (0.2, 0.5))
+    assert math.hypot(x - 0.40, y) == pytest.approx(0.07)   # ジャックからの距離は同じ
+    assert math.hypot(x - 0.33, y) >= 0.07                  # ふさいでいるボールからは離れる
+
+
+def test_game_target_respects_reach_and_court():
+    # ジャックがコートの奥の端: 奥側の点はコートの外、手前の点は届かない
+    assert choose_game_target((0.53, 0.0), [], 0.07, 0.07, COURT, (0.2, 0.40)) is None

@@ -82,3 +82,52 @@ def throw_target(jack: tuple[float, float], standoff: float) -> tuple[float, flo
     """
     norm = max(math.hypot(*jack), 1e-6)
     return jack[0] - jack[0] / norm * standoff, jack[1] - jack[1] / norm * standoff
+
+
+def inside_rect(x: float, y: float, rect: tuple[float, float, float, float], margin: float = 0.0) -> bool:
+    """(x, y) が長方形 rect = (x0, x1, y0, y1) の内側 (各辺から margin 以上内側) にあるか."""
+    x0, x1, y0, y1 = rect
+    return x0 + margin <= x <= x1 - margin and y0 + margin <= y <= y1 - margin
+
+
+def unplayed_balls(balls: list[Ball], team_type: int, supply_area: tuple[float, float, float, float],
+                   max_reach: float) -> list[Ball]:
+    """まだ投げていない自分のボール: ボール置き場の範囲 supply_area の中にあって、
+    アームが届く (根元から max_reach 以内) もの.
+
+    「コートの外にあるもの」にしないのは、投げたあとコートの外に転がり出たボールを、
+    また拾いに行ってしまうため. 根元に近い順に並べる (腕を伸ばす距離が短く確実).
+    """
+    left = [b for b in balls if b.type == team_type
+            and inside_rect(b.position.x, b.position.y, supply_area)
+            and math.hypot(b.position.x, b.position.y) <= max_reach]
+    return sorted(left, key=lambda b: math.hypot(b.position.x, b.position.y))
+
+
+def choose_game_target(jack: tuple[float, float], balls: list[Ball], standoff: float,
+                       clearance: float, court: tuple[float, float, float, float],
+                       reach: tuple[float, float], court_margin: float = 0.04,
+                       angles_deg=(0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180)):
+    """試合で次に狙う位置. 見つからなければ None.
+
+    ジャックのまわり standoff の距離の点を、ロボット側 (角度 0) から順に回して調べ、最初に条件を満たす点を返す.
+      - コートの中 (縁から court_margin 以上内側)
+      - 根元からの距離が、投げて届く範囲 reach = (最小, 最大) の中
+      - 他のボール (ジャックを含まない) の中心から clearance 以上離れている
+        (近いと、落ちたボールが当たって両方とも動いてしまう)
+    """
+    jx, jy = jack
+    norm = max(math.hypot(jx, jy), 1e-6)
+    toward_robot = math.atan2(-jy / norm, -jx / norm)
+    for a in angles_deg:
+        angle = toward_robot + math.radians(a)
+        x, y = jx + standoff * math.cos(angle), jy + standoff * math.sin(angle)
+        if not inside_rect(x, y, court, court_margin):
+            continue
+        if not reach[0] <= math.hypot(x, y) <= reach[1]:
+            continue
+        if any(b.type != Ball.TYPE_JACK and distance_xy(b.position.x, b.position.y, x, y) < clearance
+               for b in balls):
+            continue
+        return x, y
+    return None

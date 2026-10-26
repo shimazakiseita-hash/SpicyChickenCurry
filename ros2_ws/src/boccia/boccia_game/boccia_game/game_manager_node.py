@@ -19,6 +19,16 @@
     param: target_x, target_y
   投げ方 (上投げ・下投げ、速さ、角度、向き) は move_ball_server が実測の表から決める.
 
+1 試合 (サービス /boccia/play_game):
+  ボール置き場 (court.yaml の supply_area) にある自分のボール (まだ投げていないボール) が
+  無くなるまで、次をくり返す.
+    1. 今のボールの位置 (/boccia/balls) から、狙う位置を決める (selection.choose_game_target)
+       ジャックのロボット側 jack_standoff の点. 他のボールでふさがっていれば、ジャックのまわりを回して空いた点
+    2. まだ投げていないボールのうち、根元に一番近いものを ThrowBall (aim: true) で投げる
+    3. ボールが止まるまで game_settle_time 待ってから、次へ
+  終わったら、ボッチャの得点 (相手の一番近いボールより内側にある自分のボールの数) をログに出す.
+  /boccia/stop_game で途中で止める (投げている途中の 1 球は最後まで投げる).
+
 今後は、投球パラメータを学習済みの方策から決めたりする予定.
 """
 
@@ -32,8 +42,12 @@ from std_srvs.srv import Trigger
 
 import math
 
-from boccia_game.selection import (choose_ball, choose_supply_ball, find_jack, find_obstacle,
-                                   throw_target)
+from boccia_game.scoring import boccia_points, horizontal_distance
+from boccia_game.selection import (choose_ball, choose_game_target, choose_supply_ball, find_jack,
+                                   find_obstacle, throw_target, unplayed_balls)
+
+STYLES = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
 
 MODES = {'place': MoveBall.Goal.MODE_PLACE, 'push': MoveBall.Goal.MODE_PUSH, 'throw': None}
 
@@ -55,6 +69,18 @@ class GameManagerNode(Node):
         self.declare_parameter('supply_radius', 0.05)
         # 投げ方 (auto: サーバが選ぶ / overhand: 上投げだけ / underhand: 下投げだけ)
         self.declare_parameter('throw_style', 'auto')
+        # 1 試合 (play_game) の設定
+        #   投げたあと、ボールが止まって検出結果が新しくなるまで待つ時間 [s]
+        self.declare_parameter('game_settle_time', 3.0)
+        #   1 試合で投げる最大の回数 (失敗して同じボールを何度も投げ直すのを防ぐ)
+        self.declare_parameter('game_max_turns', 6)
+        #   狙う位置と他のボールの中心を、これだけ離す [m] (近いと落ちたボールが当たる)
+        self.declare_parameter('game_clearance', 0.07)
+        #   投げて届く距離 (根元から) [m]. boccia_manipulation/config/throw_table.yaml の範囲に合わせる
+        self.declare_parameter('throw_min_reach', 0.20)
+        self.declare_parameter('throw_max_reach', 0.50)
+        #   コートの外のボールを拾いに行ける距離 (根元から) [m]
+        self.declare_parameter('pick_max_reach', 0.50)
         # これより目標に近いボールは「もう置いてある」とみなして選ばない [m]
         self.declare_parameter('done_radius', 0.03)
         # 前に拾った位置からこれ以内のボールは「同じボール」とみなして選ばない [m]
@@ -79,11 +105,20 @@ class GameManagerNode(Node):
         self.latest_balls = None
         self.picked_from = []   # これまでにボールを拾い上げた位置 (x, y)
         self.busy = False
+        self.game = None         # 試合中なら {'turn': 何球目, 'failures': 続けて失敗した回数}
+        self.turn_timer = None
+        c = self.court['court']
+        self.court_rect = (c['origin']['x'], c['origin']['x'] + c['length'],
+                           c['origin']['y'], c['origin']['y'] + c['width'])
+        a = self.court['supply_area']
+        self.supply_rect = (a['x_min'], a['x_max'], a['y_min'], a['y_max'])
         self.create_subscription(BallArray, '/boccia/balls', self.on_balls, 10)
         self.move_client = ActionClient(self, MoveBall, '/boccia/move_ball')
         self.throw_client = ActionClient(self, ThrowBall, '/boccia/throw_ball')
         self.create_service(Trigger, '/boccia/play_once', self.on_play_once)
         self.create_service(Trigger, '/boccia/reset', self.on_reset)
+        self.create_service(Trigger, '/boccia/play_game', self.on_play_game)
+        self.create_service(Trigger, '/boccia/stop_game', self.on_stop_game)
         self.get_logger().info(f'試合進行ノードを起動しました (自分の色: {self.court["team_color"]})')
 
     def on_balls(self, msg: BallArray):
@@ -97,8 +132,8 @@ class GameManagerNode(Node):
 
     def on_play_once(self, request, response):
         response.success = False
-        if self.busy:
-            response.message = 'アームが動作中です。終わってから呼んでください'
+        if self.busy or self.game is not None:
+            response.message = 'アームが動作中か、試合中です。終わってから呼んでください'
             return response
         if self.latest_balls is None:
             response.message = 'ボールの検出結果をまだ受け取っていません'
@@ -153,11 +188,8 @@ class GameManagerNode(Node):
         if not self.throw_client.server_is_ready():
             response.message = 'ThrowBall アクションサーバ (/boccia/throw_ball) が起動していません'
             return response
-        styles = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
-                  'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
-        style = self.get_parameter('throw_style').value
-        if style not in styles:
-            response.message = f'throw_style "{style}" が不明です (auto / overhand / underhand)'
+        if self.get_parameter('throw_style').value not in STYLES:
+            response.message = 'throw_style が不明です (auto / overhand / underhand)'
             return response
         balls = list(self.latest_balls.balls)
         supply = (self.court['supply']['x'], self.court['supply']['y'])
@@ -179,20 +211,111 @@ class GameManagerNode(Node):
             response.message = f'throw_target "{how}" が不明です (jack / param)'
             return response
 
-        goal = ThrowBall.Goal()
-        goal.ball = ball
-        goal.obstacles = [b for b in balls if b is not ball]
-        goal.aim = True
-        goal.style = styles[style]
-        goal.target.x, goal.target.y = target
-        self.busy = True
-        future = self.throw_client.send_goal_async(goal)
-        future.add_done_callback(self.on_goal_response)
+        self.send_throw(ball, target, balls)
         response.success = True
         response.message = (f'ボール ({ball.position.x:.3f}, {ball.position.y:.3f}) を '
                             f'({target[0]:.3f}, {target[1]:.3f}) を狙って投げるよう依頼しました')
         self.get_logger().info(response.message)
         return response
+
+    def send_throw(self, ball, target, balls):
+        """ball を target を狙って投げるよう、ThrowBall で依頼する."""
+        goal = ThrowBall.Goal()
+        goal.ball = ball
+        goal.obstacles = [b for b in balls if b is not ball]
+        goal.aim = True
+        goal.style = STYLES[self.get_parameter('throw_style').value]
+        goal.target.x, goal.target.y = target
+        self.busy = True
+        future = self.throw_client.send_goal_async(goal)
+        future.add_done_callback(self.on_goal_response)
+
+    # ---- 1 試合 ----
+
+    def on_play_game(self, request, response):
+        response.success = False
+        if self.busy or self.game is not None:
+            response.message = 'アームが動作中か、試合中です'
+        elif self.latest_balls is None:
+            response.message = 'ボールの検出結果をまだ受け取っていません'
+        elif not self.throw_client.server_is_ready():
+            response.message = 'ThrowBall アクションサーバ (/boccia/throw_ball) が起動していません'
+        elif self.get_parameter('throw_style').value not in STYLES:
+            response.message = 'throw_style が不明です (auto / overhand / underhand)'
+        else:
+            self.game = {'turn': 0, 'failures': 0}
+            self.schedule_turn(0.1)
+            response.success = True
+            response.message = '試合を始めます (/boccia/stop_game で止める)'
+            self.get_logger().info(response.message)
+        return response
+
+    def on_stop_game(self, request, response):
+        response.success = self.game is not None
+        response.message = '試合を止めます' if self.game else '試合中ではありません'
+        if self.game is not None:
+            self.finish_game('止めました')
+        return response
+
+    def schedule_turn(self, delay):
+        """delay [s] 後に 1 回だけ game_turn を呼ぶ."""
+        def fire():
+            self.turn_timer.cancel()
+            self.destroy_timer(self.turn_timer)
+            self.turn_timer = None
+            self.game_turn()
+        self.turn_timer = self.create_timer(delay, fire)
+
+    def game_turn(self):
+        """試合の 1 球: 狙う位置を決めて投げる. 投げるものが無ければ試合を終える."""
+        if self.game is None:
+            return
+        balls = list(self.latest_balls.balls)
+        jack = find_jack(balls)
+        if jack is None:
+            return self.finish_game('ジャックボールが見つかりません')
+        left = unplayed_balls(balls, self.team_type, self.supply_rect,
+                              self.get_parameter('pick_max_reach').value)
+        names = {Ball.TYPE_JACK: 'ジャック', Ball.TYPE_RED: '赤', Ball.TYPE_BLUE: '青'}
+        self.get_logger().info('見えているボール: ' + ', '.join(
+            f'{names.get(b.type, "?")}({b.position.x:.3f}, {b.position.y:.3f})' for b in balls))
+        if not left:
+            return self.finish_game('自分のボールを全部投げました')
+        if self.game['turn'] >= self.get_parameter('game_max_turns').value:
+            return self.finish_game(f'{self.game["turn"]} 球投げたので終わります (game_max_turns)')
+        if self.game['failures'] >= 2:
+            return self.finish_game('2 回続けて投げられなかったので終わります')
+        target = choose_game_target(
+            (jack.position.x, jack.position.y), balls, self.get_parameter('jack_standoff').value,
+            self.get_parameter('game_clearance').value, self.court_rect,
+            (self.get_parameter('throw_min_reach').value, self.get_parameter('throw_max_reach').value))
+        if target is None:
+            return self.finish_game('ジャックのまわりに狙える場所がありません')
+        ball = left[0]
+        self.game['turn'] += 1
+        self.get_logger().info(
+            f'[{self.game["turn"]} 球目] 残り {len(left)} 個. ボール ({ball.position.x:.3f}, '
+            f'{ball.position.y:.3f}) をジャック ({jack.position.x:.3f}, {jack.position.y:.3f}) の近く '
+            f'({target[0]:.3f}, {target[1]:.3f}) へ投げます')
+        self.send_throw(ball, target, balls)
+
+    def finish_game(self, reason):
+        if self.turn_timer is not None:
+            self.turn_timer.cancel()
+            self.destroy_timer(self.turn_timer)
+            self.turn_timer = None
+        turns = self.game['turn'] if self.game else 0
+        self.game = None
+        balls = list(self.latest_balls.balls)
+        jack = find_jack(balls)
+        lines = [f'試合終了: {reason} ({turns} 球投げた)']
+        if jack is not None:
+            names = {Ball.TYPE_RED: '赤', Ball.TYPE_BLUE: '青'}
+            on_court = sorted((horizontal_distance(jack, b), names.get(b.type, '?')) for b in balls
+                              if b.type in names)
+            lines += [f'  {name} ジャックまで {d * 100:.1f} cm' for d, name in on_court]
+            lines.append(f'  得点 ({self.court["team_color"]}): {boccia_points(balls, self.team_type)}')
+        self.get_logger().info('\n'.join(lines))
 
     def hand_path(self, target, mode):
         """置く・押し出すときに手が下りる道筋 (base_link 座標の折れ線)."""
@@ -209,6 +332,8 @@ class GameManagerNode(Node):
         if not handle.accepted:
             self.get_logger().error('アームへの依頼 (MoveBall / ThrowBall) が断られました')
             self.busy = False
+            if self.game is not None:
+                self.finish_game('アームへの依頼が断られました')
             return
         handle.get_result_async().add_done_callback(self.on_result)
 
@@ -219,6 +344,9 @@ class GameManagerNode(Node):
         else:
             self.get_logger().error(f'動作に失敗しました: {result.message}')
         self.busy = False
+        if self.game is not None:   # 試合中: ボールが止まるのを待ってから次の 1 球
+            self.game['failures'] = 0 if result.success else self.game['failures'] + 1
+            self.schedule_turn(self.get_parameter('game_settle_time').value)
 
 
 def main():

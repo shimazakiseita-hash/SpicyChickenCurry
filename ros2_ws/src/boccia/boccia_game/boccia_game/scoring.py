@@ -34,3 +34,20 @@ def compute_score(balls: list[Ball]) -> tuple[Ball | None, list[Ball], list[floa
         return jack, [], [], Ball.TYPE_UNKNOWN
     closest = others[distances.index(min(distances))]
     return jack, others, distances, closest.type
+
+
+def boccia_points(balls: list[Ball], team_type: int) -> int:
+    """ボッチャの得点: 相手の一番近いボールより、ジャックに近い自分のボールの数.
+
+    相手のボールが無ければ、自分のボールの数 (ジャックが無ければ 0).
+    自分のボールより相手のボールの方が近ければ 0 (そのときは相手に点が入る).
+    """
+    jack = find_jack(balls)
+    if jack is None:
+        return 0
+    own = [horizontal_distance(jack, b) for b in balls if b.type == team_type]
+    others = [horizontal_distance(jack, b) for b in balls
+              if b.type not in (team_type, Ball.TYPE_JACK, Ball.TYPE_UNKNOWN)]
+    if not others:
+        return len(own)
+    return sum(d < min(others) for d in own)

@@ -334,6 +334,39 @@ Gazebo での結果（2026-10-26）:
 - ジャックの手前 7 cm を狙って試合進行から投げると、目標から 0.5 cm の位置に止まり、ジャックには当たらなかった。
 - 今の表では、ばらつきの値が小さい上投げばかりが選ばれる。ばらつきは 3 回分から計算しているだけなので、本当に上投げの方がよいかは、回数を増やして確かめる必要がある。
 
+## 1 試合を通して行う（play_game）
+
+ボール置き場にある自分のボールを全部投げ終わるまで、「見る → 狙う位置を決める → 投げる → 止まるのを待つ」を自動でくり返し、最後にボッチャの得点を出す（`boccia_game/game_manager_node.py`）。
+
+```bash
+ros2 launch boccia_bringup gazebo.launch.py camera:=true \
+  scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_game.yaml
+ros2 service call /boccia/play_game std_srvs/srv/Trigger    # 始める
+ros2 service call /boccia/stop_game std_srvs/srv/Trigger    # 途中で止める (投げている 1 球は最後まで投げる)
+```
+
+- **まだ投げていないボール**: `court.yaml` の `supply_area`（ボール置き場の範囲）の中にある自分のボール。根元に近いものから投げる。
+  「コートの外にあるもの」にしていたら、投げたあとコートの外に転がり出たボールをまた拾いに行って失敗したので、置き場の範囲をはっきり決めた。
+- **狙う位置**（`selection.choose_game_target`）: ジャックのロボット側 7 cm（`jack_standoff`）。そこが他のボールから 7 cm 以内（`game_clearance`）でふさがっていれば、ジャックのまわりを ±30°、±60°… と回して、空いていて、コートの中で、投げて届く（`throw_min_reach`〜`throw_max_reach`）点を選ぶ。
+- **得点**（`scoring.boccia_points`）: 相手の一番近いボールより、ジャックに近い自分のボールの数。
+- 毎回、判断に使ったボールの位置（「見えているボール」）をログに出す。
+- 2 回続けて投げられなかったら、試合を終える。
+
+Gazebo での結果（カメラで検出、`scenario_game.yaml`: ジャックの手前を青がふさいでいる、赤 3 球、2026-10-26）:
+
+| 球 | 狙った位置 | 止まった位置 | ずれ |
+|---|---|---|---|
+| 1 | ジャックの右前 (0.355, −0.023) | (0.365, −0.047) | 2.6 cm |
+| 2 | ジャックの左前 (0.342, 0.098)（1 球目を避けた） | (0.335, 0.145) | 4.7 cm |
+| 3 | ジャックの左 (0.412, 0.105) | (0.397, 0.101) | 1.5 cm（ジャックと 2 球目に当たり、ジャックが 2.9 cm 動いた） |
+
+得点 1（赤の一番近いボール 7.3 cm、青 8.2 cm）。
+
+分かっていること・今後:
+
+- ジャックの近くに落とすと、まわりのボールやジャックに当たって動かすことがある。当てて動かす作戦（相手のボールをはじく、ジャックを寄せる）は、まだ入れていない。
+- 投げる前の失敗（計画に失敗して home に戻れないなど）でアームがコートの上に止まると、カメラがアームの赤い部品をボールと間違えることがある。そのときは `gazebo.launch.py` を起動し直すか、アームを home に戻す。
+
 ## 実装状況（TODO）
 
 ひな形の段階では、ノードは起動して決められたトピックやアクションをやり取りしますが、中身の処理はまだありません。
@@ -345,6 +378,7 @@ Gazebo での結果（2026-10-26）:
 - [x] `boccia_manipulation/move_ball_server.py`: MoveIt で「つかむ → 運ぶ → 置く/押す」（Gazebo で確認済み。実機は未確認）
 - [x] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1。描画は `render.py`）
 - [x] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する（合成画像で確認済み。実物の画像では未確認。テスト: `colcon test --packages-select boccia_perception`）
+- [x] 1 試合を通して行う: `game_manager_node.py` の `play_game`（Gazebo・カメラで確認済み。上記）
 - [x] 狙って投げる: `targeting.py`, `make_throw_table.py`, `aim_test.py`（Gazebo で確認済み。実機では表の作り直しが必要。上記）
 - [x] `boccia_sim/world.py`: Gazebo のワールド（L2。コートと固定カメラ。`gazebo.launch.py camera:=true` で、カメラの画像から検出して投げるところまで確認済み）
 - [x] カメラのキャリブレーション: `calibration.py`, `calibrate_camera_node.py`, `make_marker.py`（合成画像で確認済み。実物では未確認。下記）

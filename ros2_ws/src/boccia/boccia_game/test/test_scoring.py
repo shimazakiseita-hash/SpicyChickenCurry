@@ -5,7 +5,7 @@
 
 import pytest
 from boccia_interfaces.msg import Ball
-from boccia_game.scoring import compute_score
+from boccia_game.scoring import boccia_points, compute_score
 
 
 def make_ball(type_, x, y, z=0.02, confidence=1.0):
@@ -53,3 +53,14 @@ def test_no_jack():
 def test_only_jack():
     jack = make_ball(Ball.TYPE_JACK, 0.0, 0.0)
     assert compute_score([jack]) == (jack, [], [], Ball.TYPE_UNKNOWN)
+
+
+def test_boccia_points():
+    jack = make_ball(Ball.TYPE_JACK, 0.40, 0.0)
+    reds = [make_ball(Ball.TYPE_RED, 0.37, 0.0), make_ball(Ball.TYPE_RED, 0.35, 0.0),
+            make_ball(Ball.TYPE_RED, 0.20, 0.0)]
+    blue = make_ball(Ball.TYPE_BLUE, 0.30, 0.0)    # ジャックから 10 cm
+    assert boccia_points([jack, *reds, blue], Ball.TYPE_RED) == 2   # 3 cm と 5 cm のボール
+    assert boccia_points([jack, *reds], Ball.TYPE_RED) == 3         # 相手がいなければ全部
+    assert boccia_points([jack, reds[2], blue], Ball.TYPE_RED) == 0
+    assert boccia_points(reds, Ball.TYPE_RED) == 0                  # ジャックが無い
