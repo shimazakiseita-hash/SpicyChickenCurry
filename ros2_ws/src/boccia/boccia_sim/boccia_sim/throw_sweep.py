@@ -12,6 +12,8 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   predicted_x, predicted_y               … 離した瞬間の位置・速度から計算した落下位置
   landing_x, landing_y                   … Gazebo でボールが最初に台に触れた位置
   final_x, final_y                       … 止まった位置
+  style, direction                       … 投げ方 (overhand / underhand)、向き [rad]
+狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
 最後に、条件ごとに落下位置の平均・ばらつき (標準偏差)・予想とのずれを表示する.
 """
 
@@ -135,7 +137,7 @@ def main():
         writer = csv.writer(f)
         writer.writerow(['speed', 'release_tilt', 'lead', 'repeat', 'success', 'actual_release_tilt',
                          'predicted_x', 'predicted_y', 'landing_x', 'landing_y', 'final_x', 'final_y',
-                         'message'])
+                         'style', 'direction', 'message'])
         n = 0
         for (speed, tilt, lead), repeat in itertools.product(conditions, range(args.repeats)):
             n += 1
@@ -167,7 +169,7 @@ def main():
                    res.actual_release_tilt if res else math.nan,
                    res.predicted_landing.x if res else math.nan,
                    res.predicted_landing.y if res else math.nan,
-                   *land, *final, res.message if res else 'タイムアウト']
+                   *land, *final, args.style, goal.direction, res.message if res else 'タイムアウト']
             writer.writerow(row)
             f.flush()
             if args.save_traj:

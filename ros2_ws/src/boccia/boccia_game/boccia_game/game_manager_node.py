@@ -12,13 +12,19 @@
   target_x, target_y, mode は動かしている途中でも変えられる:
     ros2 param set /game_manager target_x 0.30
 
-段階 2 以降は、目標位置をジャックボールの位置から決めたり、
-投球パラメータ (力加減・角度) を学習済みの方策から決めたりする予定.
+段階 2 (mode: throw):
+  ボール置き場 (court.yaml の supply) にある自分のボールを 1 個つかみ、ThrowBall (aim: true) で投げる.
+  狙う位置は throw_target で決める:
+    jack:  ジャックからロボット側へ jack_standoff だけ手前 (ジャックを弾かないため)
+    param: target_x, target_y
+  投げ方 (上投げ・下投げ、速さ、角度、向き) は move_ball_server が実測の表から決める.
+
+今後は、投球パラメータを学習済みの方策から決めたりする予定.
 """
 
 import rclpy
 import yaml
-from boccia_interfaces.action import MoveBall
+from boccia_interfaces.action import MoveBall, ThrowBall
 from boccia_interfaces.msg import Ball, BallArray
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -26,9 +32,10 @@ from std_srvs.srv import Trigger
 
 import math
 
-from boccia_game.selection import choose_ball, find_obstacle
+from boccia_game.selection import (choose_ball, choose_supply_ball, find_jack, find_obstacle,
+                                   throw_target)
 
-MODES = {'place': MoveBall.Goal.MODE_PLACE, 'push': MoveBall.Goal.MODE_PUSH}
+MODES = {'place': MoveBall.Goal.MODE_PLACE, 'push': MoveBall.Goal.MODE_PUSH, 'throw': None}
 
 
 class GameManagerNode(Node):
@@ -39,7 +46,15 @@ class GameManagerNode(Node):
         self.declare_parameter('court_config', '')
         self.declare_parameter('target_x', 0.35)
         self.declare_parameter('target_y', 0.0)
-        self.declare_parameter('mode', 'place')   # place / push
+        self.declare_parameter('mode', 'place')   # place / push / throw
+        # mode: throw のときの狙う位置 (jack: ジャックの手前 / param: target_x, target_y)
+        self.declare_parameter('throw_target', 'jack')
+        # ジャックを狙うとき、ジャックの中心からロボット側へどれだけ手前に落とすか [m] (ボールの直径くらい)
+        self.declare_parameter('jack_standoff', 0.07)
+        # ボール置き場 (supply) からこれ以内のボールを「置き場にある」とみなす [m]
+        self.declare_parameter('supply_radius', 0.05)
+        # 投げ方 (auto: サーバが選ぶ / overhand: 上投げだけ / underhand: 下投げだけ)
+        self.declare_parameter('throw_style', 'auto')
         # これより目標に近いボールは「もう置いてある」とみなして選ばない [m]
         self.declare_parameter('done_radius', 0.03)
         # 前に拾った位置からこれ以内のボールは「同じボール」とみなして選ばない [m]
@@ -66,6 +81,7 @@ class GameManagerNode(Node):
         self.busy = False
         self.create_subscription(BallArray, '/boccia/balls', self.on_balls, 10)
         self.move_client = ActionClient(self, MoveBall, '/boccia/move_ball')
+        self.throw_client = ActionClient(self, ThrowBall, '/boccia/throw_ball')
         self.create_service(Trigger, '/boccia/play_once', self.on_play_once)
         self.create_service(Trigger, '/boccia/reset', self.on_reset)
         self.get_logger().info(f'試合進行ノードを起動しました (自分の色: {self.court["team_color"]})')
@@ -89,8 +105,10 @@ class GameManagerNode(Node):
             return response
         mode = self.get_parameter('mode').value
         if mode not in MODES:
-            response.message = f'mode "{mode}" が不明です (place / push)'
+            response.message = f'mode "{mode}" が不明です (place / push / throw)'
             return response
+        if mode == 'throw':
+            return self.throw_once(response)
         if not self.move_client.server_is_ready():
             response.message = 'MoveBall アクションサーバ (/boccia/move_ball) が起動していません'
             return response
@@ -130,6 +148,52 @@ class GameManagerNode(Node):
         self.get_logger().info(response.message)
         return response
 
+    def throw_once(self, response):
+        """ボール置き場のボールを 1 個、狙って投げる (mode: throw)."""
+        if not self.throw_client.server_is_ready():
+            response.message = 'ThrowBall アクションサーバ (/boccia/throw_ball) が起動していません'
+            return response
+        styles = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
+                  'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
+        style = self.get_parameter('throw_style').value
+        if style not in styles:
+            response.message = f'throw_style "{style}" が不明です (auto / overhand / underhand)'
+            return response
+        balls = list(self.latest_balls.balls)
+        supply = (self.court['supply']['x'], self.court['supply']['y'])
+        ball = choose_supply_ball(balls, self.team_type, supply, self.get_parameter('supply_radius').value)
+        if ball is None:
+            response.message = f'ボール置き場 ({supply[0]:.2f}, {supply[1]:.2f}) に自分のボールがありません'
+            return response
+        how = self.get_parameter('throw_target').value
+        if how == 'jack':
+            jack = find_jack(balls)
+            if jack is None:
+                response.message = 'ジャックボールが見つかりません'
+                return response
+            target = throw_target((jack.position.x, jack.position.y),
+                                  self.get_parameter('jack_standoff').value)
+        elif how == 'param':
+            target = (self.get_parameter('target_x').value, self.get_parameter('target_y').value)
+        else:
+            response.message = f'throw_target "{how}" が不明です (jack / param)'
+            return response
+
+        goal = ThrowBall.Goal()
+        goal.ball = ball
+        goal.obstacles = [b for b in balls if b is not ball]
+        goal.aim = True
+        goal.style = styles[style]
+        goal.target.x, goal.target.y = target
+        self.busy = True
+        future = self.throw_client.send_goal_async(goal)
+        future.add_done_callback(self.on_goal_response)
+        response.success = True
+        response.message = (f'ボール ({ball.position.x:.3f}, {ball.position.y:.3f}) を '
+                            f'({target[0]:.3f}, {target[1]:.3f}) を狙って投げるよう依頼しました')
+        self.get_logger().info(response.message)
+        return response
+
     def hand_path(self, target, mode):
         """置く・押し出すときに手が下りる道筋 (base_link 座標の折れ線)."""
         if mode != 'push':
@@ -143,7 +207,7 @@ class GameManagerNode(Node):
     def on_goal_response(self, future):
         handle = future.result()
         if not handle.accepted:
-            self.get_logger().error('MoveBall の依頼が断られました')
+            self.get_logger().error('アームへの依頼 (MoveBall / ThrowBall) が断られました')
             self.busy = False
             return
         handle.get_result_async().add_done_callback(self.on_result)

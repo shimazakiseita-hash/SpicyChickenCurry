@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'move_ball_server = boccia_manipulation.move_ball_server:main',
+            'make_throw_table = boccia_manipulation.make_throw_table:main',
         ],
     },
 )

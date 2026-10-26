@@ -25,6 +25,9 @@ MODE_PUSH は、目標の push_distance 手前にボールを置いたあと (pl
 他のボール (goal.obstacles) は MoveIt に球の障害物として教える. 動かすボールは、つかむまでは
 障害物、つかんでから離すまでは「手に付いた物」として扱う (運ぶ途中のボールも他に当てない).
 
+アクション /boccia/throw_ball (ThrowBall) は投球. aim: true なら、落としたい位置 (target) から
+実測の表 (config/throw_table.yaml) で投げ方を決める (計算は targeting.py).
+
 ボールの位置 (goal.ball.position) は planning_frame (base_link) の座標で渡すこと.
 目標 (goal.target) は goal.target_frame の座標 (空なら planning_frame).
 
@@ -33,12 +36,14 @@ boccia_bringup/launch/manipulation.launch.py から起動すること.
 """
 
 import collections
+import os
 import threading
 import time
 
 import numpy as np
 import rclpy
 import yaml
+from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import MoveBall, ThrowBall
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory, ParallelGripperCommand
@@ -58,6 +63,7 @@ from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
+from boccia_manipulation import targeting
 from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, TILT_JOINT, ThrowStyle,
                                             plan_swing, predict_landing, throw_joint_angles)
 
@@ -145,6 +151,8 @@ class MoveBallServer(Node):
             # 手が減速し始めた瞬間に離れる. そこで減速を release_tilt ちょうどから始め、
             # 指はそれより underhand_open_lead [s] 前に開いておく
             ('underhand_open_lead', 0.1),
+            # 狙って投げるときの表 (空なら boccia_manipulation/config/throw_table.yaml). 投げるたびに読み直す
+            ('throw_table', ''),
             ('arm_controller', '/crane_x7_arm_controller/follow_joint_trajectory'),
             ('gripper_controller', '/crane_x7_gripper_controller/gripper_cmd'),
         ]
@@ -166,8 +174,10 @@ class MoveBallServer(Node):
         # 逆運動学で関節の可動範囲を超えないように、範囲を控えておく (少し内側にする)
         bounds = self.moveit.get_robot_model().get_joint_model_group(
             self.p['arm_group']).active_joint_model_bounds
-        self.joint_low = np.array([b[0].min_position for b in bounds]) + JOINT_LIMIT_MARGIN
-        self.joint_high = np.array([b[0].max_position for b in bounds]) - JOINT_LIMIT_MARGIN
+        self.joint_min = np.array([b[0].min_position for b in bounds])   # 本当の可動範囲
+        self.joint_max = np.array([b[0].max_position for b in bounds])
+        self.joint_low = self.joint_min + JOINT_LIMIT_MARGIN
+        self.joint_high = self.joint_max - JOINT_LIMIT_MARGIN
         self.yaw = DEFAULT_YAW_DEG   # 今の手首の向き [deg] (ee_pose / solve_ik_near が使う)
         self.attached = None         # 手に付けているボールの名前
         self.free_params = self.plan_params('ompl_rrtc')    # 自由な移動
@@ -659,34 +669,73 @@ class MoveBallServer(Node):
                 return joints.get(TILT_JOINT, float('nan'))
         return float('nan')
 
+    def choose_aim(self, goal, result):
+        """aim: true のとき、表から投げ方を決めて result に書く. 決められなければ理由の文字列を返す."""
+        path = self.p['throw_table'] or os.path.join(
+            get_package_share_directory('boccia_manipulation'), 'config', 'throw_table.yaml')
+        entries = targeting.load_table(path) if os.path.exists(path) else []
+        styles = {ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
+                  ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',)}.get(goal.style, targeting.STYLES)
+        if not [e for e in entries if e.style in styles]:
+            return f'狙うための表 {path} に{"・".join(styles)}の記録がありません (README の「狙って投げる」)'
+        chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles)
+        if chosen is None:
+            lo, hi = targeting.reach_range(entries, styles)
+            distance = np.hypot(goal.target.x, goal.target.y)
+            return (f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) は根元から {distance:.3f} m で、'
+                    f'表の届く範囲 {lo:.3f}〜{hi:.3f} m の外です')
+        result.style = (ThrowBall.Goal.STYLE_UNDERHAND if chosen.style == 'underhand'
+                        else ThrowBall.Goal.STYLE_OVERHAND)
+        result.direction, result.swing_speed = chosen.direction, chosen.speed
+        result.release_tilt, result.expected_spread = chosen.release_tilt, chosen.spread
+        return None
+
     def execute_throw(self, goal_handle):
         goal = goal_handle.request
         ball = goal.ball.position
+        result = ThrowBall.Result()
+        if goal.aim:
+            error = self.choose_aim(goal, result)
+            if error:
+                self.get_logger().error(error)
+                result.message = error
+                goal_handle.abort()
+                return result
+        elif goal.style == ThrowBall.Goal.STYLE_AUTO:
+            result.message = 'STYLE_AUTO は aim: true のときだけ使えます'
+            goal_handle.abort()
+            return result
+        else:
+            result.style, result.direction = goal.style, goal.direction
+            result.swing_speed, result.release_tilt = goal.swing_speed, goal.release_tilt
+        # ここから下は result に入れた投げ方を使う
+        direction, speed, release_tilt = result.direction, result.swing_speed, result.release_tilt
+        underhand = result.style == ThrowBall.Goal.STYLE_UNDERHAND
+        aimed = f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) を狙う, ' if goal.aim else ''
         self.get_logger().info(
-            f'投球: ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(goal.direction):.1f}° '
-            f'速さ {goal.swing_speed:.2f} rad/s 離す角度 {goal.release_tilt:+.3f} rad '
-            f'[{"下投げ" if goal.style == ThrowBall.Goal.STYLE_UNDERHAND else "上投げ"}]')
+            f'投球: {aimed}ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(direction):.1f}° '
+            f'速さ {speed:.2f} rad/s 離す角度 {release_tilt:+.3f} rad '
+            f'[{"下投げ" if underhand else "上投げ"}]')
         stage = self.stage_reporter(goal_handle, ThrowBall.Feedback)
         p = self.p
-        self.style = self.throw_style(goal.style)
+        self.style = self.throw_style(result.style)
         obstacles = list(goal.obstacles)
         names, diameter = self.add_obstacles(goal.ball, obstacles)
-        result = ThrowBall.Result()
         try:
             stage('check')
-            underhand = goal.style == ThrowBall.Goal.STYLE_UNDERHAND
             # 下投げは「減速し始め = 離れる瞬間」なので、離す角度から先の一定速の区間を作らない
-            plan = plan_swing(goal.swing_speed, goal.release_tilt, p['swing_accel'],
+            plan = plan_swing(speed, release_tilt, p['swing_accel'],
                               margin_after=0.0 if underhand else 0.15)
             for tilt in (plan.start_tilt, plan.end_tilt):
-                names, q = self.arm_joints(goal.direction, tilt)
-                outside = [n for n, a, lo, hi in zip(names, q, self.joint_low, self.joint_high)
-                           if not lo <= a <= hi]
+                names, q = self.arm_joints(direction, tilt)
+                # 本当の可動範囲で確かめる (内側に狭めた範囲だと、上投げの肘 0 (上限ちょうど) が範囲外になる)
+                outside = [n for n, a, lo, hi in zip(names, q, self.joint_min, self.joint_max)
+                           if not lo - 1e-6 <= a <= hi + 1e-6]
                 if outside:
                     raise MotionError(f'振りの{"始め" if tilt == plan.start_tilt else "終わり"}で '
                                       f'{", ".join(outside)} が可動範囲を超えます '
                                       '(速さを下げるか、離す角度を変えてください)')
-            predicted = self.predict_throw(goal.direction, goal.release_tilt, goal.swing_speed)
+            predicted = self.predict_throw(direction, release_tilt, speed)
             self.set_ball(MOVING_BALL, None, 0.0, add=False)
             fingers = (p['gripper_open'], p['gripper_holding'])
             pick_yaw = self.find_free_yaw(
@@ -697,7 +746,7 @@ class MoveBallServer(Node):
             self.pick_up(stage, ball, diameter, pick_yaw)
 
             stage('windup')   # 腕をまっすぐ上に伸ばし、後ろに倒した姿勢 (振り始め) へ
-            _, q_start = self.arm_joints(goal.direction, plan.start_tilt)
+            _, q_start = self.arm_joints(direction, plan.start_tilt)
             state = RobotState(self.moveit.get_robot_model())
             state.set_joint_group_positions(p['arm_group'], q_start)
             state.update()
@@ -706,7 +755,7 @@ class MoveBallServer(Node):
             self.run_free('振り始めの姿勢への移動')
 
             stage('swing')
-            start, sent = self.send_swing(goal.direction, plan)
+            start, sent = self.send_swing(direction, plan)
             release_at = (start + plan.release_time - goal.release_lead
                           - (p['underhand_open_lead'] if underhand else 0.0))
             while self.now_s() < release_at:      # 決めた時刻まで待って指を開く

@@ -7,6 +7,7 @@
   <maintainer email="shimazakiseita@gmail.com">SpicyChickenCurry</maintainer>
   <license>Apache-2.0</license>
 
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>boccia_interfaces</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>control_msgs</exec_depend>

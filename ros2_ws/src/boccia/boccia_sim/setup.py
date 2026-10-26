@@ -29,6 +29,7 @@ setup(
             'gazebo_ball_spawner = boccia_sim.gazebo_ball_spawner:main',
             'gazebo_ball_publisher = boccia_sim.gazebo_ball_publisher:main',
             'throw_sweep = boccia_sim.throw_sweep:main',
+            'aim_test = boccia_sim.aim_test:main',
         ],
     },
 )

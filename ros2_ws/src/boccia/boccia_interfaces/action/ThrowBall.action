@@ -16,9 +16,16 @@
 #                    ボールは指を開いても手のひらに乗ったままで、手が減速し始めた瞬間に離れる.
 #                    そのため release_tilt で減速を始め、指はその少し前 (underhand_open_lead) に開く.
 #   どちらも swing_speed と release_tilt は肩 (tilt) の速さ・角度で指定する.
+#
+# 狙って投げる (aim: true):
+#   target (落としたい位置) を渡すと、サーバが実測の表 (boccia_manipulation/config/throw_table.yaml)
+#   から投げ方・振る速さ・離す角度・向きを決める. style, direction, swing_speed, release_tilt は無視する
+#   (ただし style が STYLE_OVERHAND / STYLE_UNDERHAND なら、その投げ方の中から選ぶ. STYLE_AUTO なら両方から).
+#   表の範囲で届かない位置なら、投げずに失敗を返す.
 
 uint8 STYLE_OVERHAND = 0
 uint8 STYLE_UNDERHAND = 1
+uint8 STYLE_AUTO = 2
 
 # 投げるボール (ふつうはコートの外の「ボール置き場」にあるもの)
 Ball ball
@@ -26,6 +33,11 @@ Ball ball
 Ball[] obstacles
 
 uint8 style
+
+# 狙って投げるか. true なら target に落ちるように、投げ方などをサーバが決める
+bool aim
+# 落としたい位置 (base_link. z は使わない)
+geometry_msgs/Point target
 
 # 投げる向き [rad] (base_link の x 軸から反時計回り. 根元の旋回関節の角度になる)
 float64 direction
@@ -41,7 +53,15 @@ string message
 # 指が実際に開き始めたときの tilt の角度 [rad] (release_tilt とのずれが、離すタイミングのずれ)
 float64 actual_release_tilt
 # 離した瞬間のボールの位置・速度から計算した、落ちる位置の予想 (base_link)
+# (指が開く遅れなどを入れていないので、実際とは数 cm ずれる)
 geometry_msgs/Point predicted_landing
+# 実際に使った投げ方 (aim: true のときは、サーバが表から決めた値)
+uint8 style
+float64 direction
+float64 swing_speed
+float64 release_tilt
+# aim: true のとき、表から予想されるばらつき [m] (目標からのずれの目安)
+float64 expected_spread
 ---
 # 今どの段階か (check / approach / grasp / lift / windup / swing / home)
 string stage

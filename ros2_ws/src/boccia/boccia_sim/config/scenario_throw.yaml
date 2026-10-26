@@ -1,0 +1,11 @@
+# 投球 (段階 2) を試すためのボール配置
+#
+# ジャックがコートの中に 1 個、自分の赤ボールがボール置き場 (court.yaml の supply) に 1 個。
+#   ros2 launch boccia_bringup gazebo.launch.py scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_throw.yaml
+#   ros2 param set /game_manager mode throw
+#   ros2 service call /boccia/play_once std_srvs/srv/Trigger
+
+frame_id: base_link
+balls:
+  - {type: jack, x: 0.33, y: 0.06, z: 0.030}
+  - {type: red,  x: 0.10, y: -0.30, z: 0.030}

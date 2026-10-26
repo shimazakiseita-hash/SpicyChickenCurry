@@ -60,3 +60,25 @@ def find_obstacle(balls: list[Ball], moving: Ball, path: list[tuple[float, float
         if any(point_segment_distance(p, a, b) < clearance for a, b in segments):
             return ball
     return None
+
+
+def choose_supply_ball(balls: list[Ball], team_type: int, supply: tuple[float, float],
+                       radius: float) -> Ball | None:
+    """投げるボール: ボール置き場 (supply) から radius 以内にある自分のボールのうち、一番近いもの."""
+    near = [b for b in balls if b.type == team_type
+            and distance_xy(b.position.x, b.position.y, *supply) <= radius]
+    return min(near, key=lambda b: distance_xy(b.position.x, b.position.y, *supply), default=None)
+
+
+def find_jack(balls: list[Ball]) -> Ball | None:
+    return next((b for b in balls if b.type == Ball.TYPE_JACK), None)
+
+
+def throw_target(jack: tuple[float, float], standoff: float) -> tuple[float, float]:
+    """ジャックを狙うときの目標: ジャックからロボット側へ standoff だけ手前.
+
+    ジャックそのものを狙うと、当たってジャックを弾いてしまうので、少し手前に落とす
+    (ボールの直径くらい手前なら、うまくいけばジャックのすぐ前に止まる).
+    """
+    norm = max(math.hypot(*jack), 1e-6)
+    return jack[0] - jack[0] / norm * standoff, jack[1] - jack[1] / norm * standoff

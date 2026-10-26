@@ -1,7 +1,8 @@
 """selection.py のテスト (ROS を起動せずに動く)."""
 
+import pytest
 from boccia_interfaces.msg import Ball
-from boccia_game.selection import choose_ball
+from boccia_game.selection import choose_ball, choose_supply_ball, find_jack, throw_target
 
 TARGET = (0.35, 0.0)
 
@@ -64,3 +65,14 @@ def test_find_obstacle_along_push_path():
     path = [(0.30, -0.017), (0.42, -0.02)]
     assert find_obstacle([moving, other], moving, path, 0.07) is other
     assert find_obstacle([moving, other], moving, path, 0.03) is None
+
+
+def test_choose_supply_ball_and_throw_target():
+    balls = [make_ball(Ball.TYPE_RED, 0.11, -0.30), make_ball(Ball.TYPE_RED, 0.30, 0.0),
+             make_ball(Ball.TYPE_BLUE, 0.10, -0.30), make_ball(Ball.TYPE_JACK, 0.40, 0.0)]
+    assert choose_supply_ball(balls, Ball.TYPE_RED, (0.10, -0.30), 0.05) is balls[0]
+    assert choose_supply_ball(balls[1:], Ball.TYPE_RED, (0.10, -0.30), 0.05) is None
+    assert find_jack(balls) is balls[3]
+    assert throw_target((0.40, 0.0), 0.07) == pytest.approx((0.33, 0.0))
+    x, y = throw_target((0.30, 0.40), 0.10)
+    assert (x, y) == pytest.approx((0.24, 0.32))

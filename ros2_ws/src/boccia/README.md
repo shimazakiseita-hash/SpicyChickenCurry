@@ -275,6 +275,56 @@ ros2 run boccia_sim throw_sweep --speeds 1.0 --release-tilts 0.0 --repeats 1 --s
 - 予想とのずれは毎回ほぼ同じ向き（少し手前・少し右）なので、補正できる。指が開き切るまでの時間（約 20 ms）と、2 本の指が開くタイミングのずれが原因と考えられる。
 - Gazebo の結果なので、実機では離すタイミングの遅れやボールの柔らかさで変わる。実機で同じ試験をして合わせる必要がある。
 
+## 狙って投げる（ThrowBall の aim）
+
+「この位置に止めたい」から、投げ方（上投げ・下投げ）・振る速さ・離す角度・向きをサーバーが決める。
+計算は `boccia_manipulation/targeting.py`、使う表は `boccia_manipulation/config/throw_table.yaml`。
+
+**考え方**: 物理の計算（放物線）ではなく、**実際に投げて測った表**を使う。
+
+- 投げる向き（根元の旋回）を変えても、腕全体が根元の軸のまわりに回るだけなので、ボールの止まる位置も同じ角度だけ回る。
+- そこで、向き 0 で投げたときに止まった位置（前への距離と横のずれ）を、投げ方・離す角度・速さごとに測って表にしておく。
+- 目標までの距離に合う速さを、表の 2 つの速さの間を直線で補間して求める。横のずれの分だけ向きを回して打ち消す。
+- 届く候補が複数あれば、ばらつきが一番小さいものを選ぶ。表の範囲の外（測っていない速さ）には投げない。
+- 指が開く遅れや、落ちてから転がる分（Gazebo では前に 3〜8 cm）も、実測なので自然に表に入る。
+
+```bash
+# ThrowBall で直接狙う (style: 2 = 自動で選ぶ。0 / 1 なら上投げ / 下投げだけから選ぶ)
+ros2 action send_goal /boccia/throw_ball boccia_interfaces/action/ThrowBall \
+  "{ball: {type: 2, position: {x: 0.10, y: -0.30, z: 0.030}, diameter: 0.06}, aim: true, style: 2, target: {x: 0.35, y: 0.05}}" --feedback
+
+# 試合進行から: ボール置き場の自分のボールを、ジャックの手前 7 cm (jack_standoff) を狙って投げる
+ros2 launch boccia_bringup gazebo.launch.py scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_throw.yaml
+ros2 param set /game_manager mode throw
+ros2 param set /game_manager throw_target jack      # param にすると target_x, target_y を狙う
+ros2 service call /boccia/play_once std_srvs/srv/Trigger
+
+# 狙いの精度を測る (目標を変えて何回も投げる)
+ros2 run boccia_sim aim_test --targets 0.22,0.05 0.37,0.0 0.30,0.20 --repeats 2
+```
+
+**表の作り方**（実機・ボール・`move_ball.yaml` の投げ方の設定を変えたら作り直す）:
+
+```bash
+# 1. 条件を変えて、各 3 回ずつ投げる (Gazebo で上投げ 54 回 + 下投げ 36 回、合わせて 40 分ほど)
+ros2 run boccia_sim throw_sweep --style overhand --speeds 0.8 1.0 1.25 1.5 1.75 2.0 \
+  --release-tilts 0.15 0.0 -0.15 --repeats 3 --out over.csv
+ros2 run boccia_sim throw_sweep --style underhand --speeds 0.5 0.6 0.7 0.8 0.9 1.0 \
+  --release-tilts 0.1 0.0 --repeats 3 --out under.csv
+# 2. 表にする (止まった位置で作る。--position landing で最初に落ちた位置)
+ros2 run boccia_manipulation make_throw_table over.csv under.csv \
+  --out src/boccia/boccia_manipulation/config/throw_table.yaml --note "Gazebo 2026-10-26"
+```
+
+サーバーは投げるたびに表を読み直すので、表を作り直したらビルドし直すだけでよい（サーバーの再起動は要らない。`--symlink-install` でビルドしていれば、ビルドし直しも要らない）。
+
+Gazebo での結果（2026-10-26）:
+
+- 届く距離（止まった位置）: 上投げ 0.19〜0.51 m、下投げ 0.34〜0.43 m（根元から）。コートの一番奥（0.55 m）には届かない。
+- 狙った位置と止まった位置のずれ: **平均 1.6 cm、最大 3.7 cm**（コートのあちこち 6 か所 × 2 回）。最初に落ちた位置で作った表なら、落ちた位置のずれは平均 1.1 cm だが、そのあと転がるので、止まる位置で作る方がよい。
+- ジャックの手前 7 cm を狙って試合進行から投げると、目標から 0.5 cm の位置に止まり、ジャックには当たらなかった。
+- 今の表では、ばらつきの値が小さい上投げばかりが選ばれる。ばらつきは 3 回分から計算しているだけなので、本当に上投げの方がよいかは、回数を増やして確かめる必要がある。
+
 ## 実装状況（TODO）
 
 ひな形の段階では、ノードは起動して決められたトピックやアクションをやり取りしますが、中身の処理はまだありません。
@@ -282,10 +332,11 @@ ros2 run boccia_sim throw_sweep --speeds 1.0 --release-tilts 0.0 --repeats 1 --s
 
 - [x] `boccia_sim/fake_ball_publisher.py`: シナリオから `Ball` を作って出す（L0。テスト: `colcon test --packages-select boccia_sim`）
 - [x] `boccia_game/scorer_node.py`: ジャックとの距離を計算する（計算は `scoring.py`。テスト: `colcon test --packages-select boccia_game`）
-- [x] `boccia_game/game_manager_node.py`: 自分のボールを選んで MoveBall を依頼する（選び方は `selection.py`。Gazebo で確認済み）
+- [x] `boccia_game/game_manager_node.py`: 自分のボールを選んで MoveBall を依頼する。`mode: throw` ではボール置き場のボールを ThrowBall で狙って投げる（選び方は `selection.py`。Gazebo で確認済み）
 - [x] `boccia_manipulation/move_ball_server.py`: MoveIt で「つかむ → 運ぶ → 置く/押す」（Gazebo で確認済み。実機は未確認）
 - [x] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1。描画は `render.py`）
 - [x] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する（合成画像で確認済み。実物の画像では未確認。テスト: `colcon test --packages-select boccia_perception`）
+- [x] 狙って投げる: `targeting.py`, `make_throw_table.py`, `aim_test.py`（Gazebo で確認済み。実機では表の作り直しが必要。上記）
 - [ ] `boccia_sim/worlds/`: Gazebo のワールド（L2。ボールの配置とアーム動作は `gazebo.launch.py` でできている。残りはコートと固定カメラ）
 - [x] カメラのキャリブレーション: `calibration.py`, `calibrate_camera_node.py`, `make_marker.py`（合成画像で確認済み。実物では未確認。下記）
 
