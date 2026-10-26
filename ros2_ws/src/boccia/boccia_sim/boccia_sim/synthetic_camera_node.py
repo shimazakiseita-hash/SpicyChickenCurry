@@ -17,10 +17,13 @@ RealSense の実機が無くても、ball_detector_node を含めたパイプラ
   rate:          出力する周期 [Hz]
   width, height, fx, fy, cx, cy: カメラの内部パラメータ (D435 のカラー 640x480 の代表値)
   depth_noise_std, color_noise_std: 深度 [m] と色に加えるノイズの標準偏差
+  marker_config: calibration_marker.yaml のパス. 指定すると台の上に AR マーカーも描く
+                 (カメラの位置合わせ calibrate_camera を試すため. 空なら描かない)
 
-アームは描かない (画像にはボールと台・コートだけが写る).
+アームは描かない (画像にはボールと台・コート (と AR マーカー) だけが写る).
 """
 
+import cv2
 import numpy as np
 import rclpy
 import yaml
@@ -31,7 +34,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformException, TransformListener
 
-from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL_QUAT, Camera, RenderBall, render
+from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL_QUAT, Camera, RenderBall, RenderMarker, render
 
 OPTICAL_FRAME = 'camera_color_optical_frame'
 
@@ -47,6 +50,22 @@ def transform_to_matrix(tf) -> np.ndarray:
     return m
 
 
+def load_markers(path: str) -> list[RenderMarker]:
+    """calibration_marker.yaml のマーカーを、描くための形にする (白い余白は一辺の 1/4 ずつ)."""
+    with open(path) as f:
+        cfg = yaml.safe_load(f)
+    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg['dictionary']))
+    marker_px, margin_px = 200, 50
+    markers = []
+    for m in cfg['markers']:
+        image = cv2.aruco.generateImageMarker(dictionary, m['id'], marker_px)
+        image = cv2.copyMakeBorder(image, margin_px, margin_px, margin_px, margin_px,
+                                   cv2.BORDER_CONSTANT, value=255)
+        total = cfg['size'] * (marker_px + 2 * margin_px) / marker_px
+        markers.append(RenderMarker(image, (m['x'], m['y']), total, m.get('yaw', 0.0)))
+    return markers
+
+
 class SyntheticCameraNode(Node):
 
     def __init__(self):
@@ -55,7 +74,7 @@ class SyntheticCameraNode(Node):
             ('scenario', ''), ('court_config', ''), ('rate', 10.0),
             ('width', 640), ('height', 480),
             ('fx', 615.0), ('fy', 615.0), ('cx', 320.0), ('cy', 240.0),
-            ('depth_noise_std', 0.002), ('color_noise_std', 3.0),
+            ('depth_noise_std', 0.002), ('color_noise_std', 3.0), ('marker_config', ''),
         ]:
             self.declare_parameter(name, default)
         scenario_path = self.get_parameter('scenario').value
@@ -76,6 +95,8 @@ class SyntheticCameraNode(Node):
         self.court_rect = (c['origin']['x'], c['origin']['x'] + c['length'],
                            c['origin']['y'], c['origin']['y'] + c['width'])
         g = self.get_parameter
+        marker_config = g('marker_config').value
+        self.markers = load_markers(marker_config) if marker_config else []
         self.camera = Camera(g('width').value, g('height').value, g('fx').value, g('fy').value,
                              g('cx').value, g('cy').value)
         self.rng = np.random.default_rng()
@@ -97,7 +118,7 @@ class SyntheticCameraNode(Node):
             Image, '/camera/aligned_depth_to_color/image_raw', 10)
         self.info_pub = self.create_publisher(CameraInfo, '/camera/color/camera_info', 10)
         self.create_timer(1.0 / g('rate').value, self.on_timer)
-        self.get_logger().info(f'合成カメラノードを起動しました (ボール {len(self.balls)} 個)')
+        self.get_logger().info(f'合成カメラノードを起動しました (ボール {len(self.balls)} 個, マーカー {len(self.markers)} 枚)')
 
     def camera_info(self, stamp):
         cam = self.camera
@@ -121,7 +142,7 @@ class SyntheticCameraNode(Node):
         color, depth = render(
             self.camera, transform_to_matrix(tf), self.balls, self.surface_z, self.court_rect,
             self.get_parameter('depth_noise_std').value, self.get_parameter('color_noise_std').value,
-            self.rng)
+            self.rng, markers=self.markers)
         stamp = self.get_clock().now().to_msg()
         color_msg = self.bridge.cv2_to_imgmsg(color, 'bgr8')
         depth_msg = self.bridge.cv2_to_imgmsg(depth, '16UC1')

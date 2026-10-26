@@ -68,7 +68,8 @@ CRANE-X7 に卓上のミニボッチャをプレイさせるための ROS 2 パ�
 | ファイル | 中身 | 使うもの |
 |---|---|---|
 | `boccia_bringup/config/court.yaml` | コートの位置・大きさ、ボールの直径、自分の色 | game, sim（将来は MuJoCo の学習環境からも読む） |
-| `boccia_bringup/config/camera_extrinsics.yaml` | 固定カメラの取り付け位置 | `camera_tf.launch.py` |
+| `boccia_bringup/config/camera_extrinsics.yaml` | 固定カメラの取り付け位置（`calibrate_camera` で求める） | `camera_tf.launch.py` |
+| `boccia_bringup/config/calibration_marker.yaml` | カメラの位置合わせに使う AR マーカーの種類・大きさ・置く位置 | `calibrate_camera`, `make_marker` |
 | `boccia_perception/config/ball_detector.yaml` | 色の範囲（HSV）、トピック名 | ball_detector |
 | `boccia_manipulation/config/move_ball.yaml` | つかむ高さ、グリッパーの開閉角、速度 | move_ball_server |
 | `boccia_sim/config/scenario_default.yaml` | ダミーデータのボール配置（正解の位置） | fake_ball_publisher, synthetic_camera |
@@ -286,13 +287,51 @@ ros2 run boccia_sim throw_sweep --speeds 1.0 --release-tilts 0.0 --repeats 1 --s
 - [x] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1。描画は `render.py`）
 - [x] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する（合成画像で確認済み。実物の画像では未確認。テスト: `colcon test --packages-select boccia_perception`）
 - [ ] `boccia_sim/worlds/`: Gazebo のワールド（L2。ボールの配置とアーム動作は `gazebo.launch.py` でできている。残りはコートと固定カメラ）
-- [ ] カメラのキャリブレーション（下記）
+- [x] カメラのキャリブレーション: `calibration.py`, `calibrate_camera_node.py`, `make_marker.py`（合成画像で確認済み。実物では未確認。下記）
 
 ## カメラの位置合わせ（キャリブレーション）
 
 固定カメラでは、カメラがロボットから見てどこにあるか（`camera_extrinsics.yaml`）を正確に測る必要があります。
-予定している方法: コート上のロボットから見た位置が分かる場所（またはアームの手先）に AR マーカーを置き、カメラから見たマーカーの位置と組み合わせてカメラの位置を逆算します。
-`crane_x7_examples` の `aruco_detection` がマーカー検出の参考になります。
+ずれると、その分だけ全部のボールの位置がずれます。カメラを付け直したり動かしたりしたら、毎回やり直してください。
+
+**やり方**: 台の上の決まった位置（base_link 座標）に AR マーカー（ArUco）を 4 枚置いてカメラで撮ります。
+画像の中のマーカーの角と、置いた位置から、OpenCV の `solvePnP` でカメラの位置・向きを逆算します（`boccia_perception/calibration.py`）。
+
+1. **マーカーを印刷する**（A4 で 1 枚 1 ページ）。印刷は「実際のサイズ（100%）」で。「用紙に合わせる」にすると大きさが変わる。
+   ```bash
+   ros2 run boccia_perception make_marker \
+     --config src/boccia/boccia_bringup/config/calibration_marker.yaml --out markers.pdf
+   ```
+2. **黒い四角の一辺を定規で測り**、`calibration_marker.yaml` の `size` を実測値に書き換える（1% ずれるとカメラの高さも 1% ずれる）。
+3. **マーカーを置く**: `calibration_marker.yaml` の `markers` の位置（中心の x, y）に、平らに置く。
+   - 紙の `+x` の矢印をロボットの正面（base_link の +x）に向ける（`yaw: 0` のとき）。
+   - 置く位置は、メジャーでロボットの根元（base_link の原点）から測る。ここの誤差がそのまま結果の誤差になる。
+   - 置きやすい場所に変えてよい（`calibration_marker.yaml` を書き換える）。なるべく広く離して、カメラに写る範囲に置く。
+4. **求める**（ビルドしてから。30 枚の画像の平均を出して、自分で止まる）:
+   ```bash
+   ros2 launch boccia_bringup calibrate_camera.launch.py
+   # 結果をファイルに書き出す場合
+   ros2 launch boccia_bringup calibrate_camera.launch.py output:=$PWD/src/boccia/boccia_bringup/config/camera_extrinsics.yaml
+   ```
+5. 表示された内容を `boccia_bringup/config/camera_extrinsics.yaml` に書き写し、ビルドし直す。
+6. **確かめる**: ボールを測った位置に置き、`ros2 topic echo /boccia/balls` の位置と比べる。
+
+結果の見方:
+
+- **写し直したときのずれ（画素）**: 求めたカメラの位置でマーカーの角を画像に写し直したときの、見つけた角とのずれ。1 画素くらいまでなら正常。2 画素を超えたら、`calibration_marker.yaml` の位置・向き・`size` が実物と合っているか確認する。
+- 使えるマーカーが 2 枚未満だと求めない（1 枚だけだと向きの誤差が大きく、真上から見ると答えが裏返ることもある）。
+
+合成画像での確認（`sim:=true`、2026-10-26）:
+
+```bash
+ros2 launch boccia_bringup calibrate_camera.launch.py sim:=true
+```
+
+合成カメラが今の `camera_extrinsics.yaml` の位置からマーカーを撮るので、同じ値が求まれば正常です。
+
+- コート上の位置（ボールの中心の高さ）の誤差: **0.6 mm 以下**（`test_calibration.py` の `court_error`）
+- カメラ自体の位置・向きには、数 mm・0.3° ほどの誤差が残る（例: x が 0.35 → 0.356）。カメラの「少し傾いている」と「少しずれている」は画像では見分けにくいため。ただし両方が打ち消し合うので、ボールの位置にはほとんど影響しない。
+- 真下を向いたカメラ（pitch ≒ 90°）では、roll と yaw は差だけが意味を持つ（例: roll −0.16・yaw −0.16 は、roll 0・yaw 0 とほぼ同じ向き）。
 
 ## 段階 2 以降に向けた設計メモ
 

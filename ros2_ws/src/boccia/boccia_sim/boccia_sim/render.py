@@ -29,6 +29,16 @@ class Camera:
 
 
 @dataclass
+class RenderMarker:
+    """台の上に置いた平らな画像 (AR マーカーなど). 白黒の画像を、台の面に貼ったように描く."""
+
+    image: np.ndarray   # 白黒の画像 (uint8, 正方形). 上 = マーカーの +y、右 = +x
+    center: tuple       # 中心の位置 (x, y) [m] (base_link)
+    size: float         # 一辺の長さ [m] (画像の端から端まで)
+    yaw: float = 0.0    # 向き [rad] (マーカーの +x が base_link の x 軸から何度回っているか)
+
+
+@dataclass
 class RenderBall:
     kind: str           # 'jack' / 'red' / 'blue'
     center: np.ndarray  # base_link 座標 [m]
@@ -37,11 +47,12 @@ class RenderBall:
 
 def render(camera: Camera, optical_to_base: np.ndarray, balls: list[RenderBall],
            surface_z: float = 0.0, court_rect=None, depth_noise_std: float = 0.0,
-           color_noise_std: float = 0.0, rng=None):
+           color_noise_std: float = 0.0, rng=None, markers: list[RenderMarker] = ()):
     """カラー画像 (H×W×3, uint8, BGR) と深度画像 (H×W, uint16, mm) を返す.
 
     optical_to_base: optical 座標系 → base_link の 4×4 変換行列
     court_rect:      コートの範囲 (x_min, x_max, y_min, y_max) [m]. この中は緑、外は灰色
+    markers:         台の上に貼る画像 (AR マーカーなど)
     """
     rng = rng or np.random.default_rng()
     u, v = np.meshgrid(np.arange(camera.width), np.arange(camera.height))
@@ -64,6 +75,17 @@ def render(camera: Camera, optical_to_base: np.ndarray, balls: list[RenderBall],
         x0, x1, y0, y1 = court_rect
         inside = hit & (p[..., 0] >= x0) & (p[..., 0] <= x1) & (p[..., 1] >= y0) & (p[..., 1] <= y1)
         color[inside] = COURT_COLOR
+    for marker in markers:
+        p = origin + dirs * t_plane[..., None]
+        c, s_ = np.cos(marker.yaw), np.sin(marker.yaw)
+        dx, dy = p[..., 0] - marker.center[0], p[..., 1] - marker.center[1]
+        mx, my = c * dx + s_ * dy, -s_ * dx + c * dy           # マーカーの座標系での位置 [m]
+        half = marker.size / 2
+        on = hit & (np.abs(mx) < half) & (np.abs(my) < half)
+        n = marker.image.shape[0]
+        col = np.clip(((mx[on] + half) / marker.size * n).astype(int), 0, n - 1)
+        row = np.clip(((half - my[on]) / marker.size * n).astype(int), 0, n - 1)
+        color[on] = marker.image[row, col][:, None].astype(float)
 
     # ボール (球). |origin + t dir - c|^2 = r^2 の小さい方の解
     for ball in balls:

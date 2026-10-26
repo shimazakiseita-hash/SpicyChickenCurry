@@ -24,6 +24,8 @@ setup(
     entry_points={
         'console_scripts': [
             'ball_detector_node = boccia_perception.ball_detector_node:main',
+            'calibrate_camera = boccia_perception.calibrate_camera_node:main',
+            'make_marker = boccia_perception.make_marker:main',
         ],
     },
 )
