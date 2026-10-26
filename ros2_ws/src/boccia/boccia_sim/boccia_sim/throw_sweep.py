@@ -40,7 +40,9 @@ from sensor_msgs.msg import JointState
 from boccia_sim.gazebo_ball_spawner import GazeboBallSpawner
 
 BALL_NAME = 'boccia_ball_1_red'
-OTHER_BALLS = ['boccia_ball_2_red', 'boccia_ball_3_red', 'boccia_ball_4_red', 'boccia_ball_1_jack']
+# 置き直すボール以外の、gazebo_ball_spawner が置いたかもしれないボール (最初に全部取り除く)
+OTHER_BALLS = [f'boccia_ball_{i}_{kind}' for i in range(1, 9) for kind in ('jack', 'red', 'blue')
+               if f'boccia_ball_{i}_{kind}' != BALL_NAME]
 
 
 class BallTracker:

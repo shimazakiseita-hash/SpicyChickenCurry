@@ -106,28 +106,40 @@ def unplayed_balls(balls: list[Ball], team_type: int, supply_area: tuple[float, 
 
 def choose_game_target(jack: tuple[float, float], balls: list[Ball], standoff: float,
                        clearance: float, court: tuple[float, float, float, float],
-                       reach: tuple[float, float], court_margin: float = 0.04,
-                       angles_deg=(0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180)):
+                       reach: tuple[float, float], court_margin: float = 0.04, roll: float = 0.0,
+                       angles_deg=(0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180),
+                       rings=(1.0, 1.5, 2.0)):
     """試合で次に狙う位置. 見つからなければ None.
 
     ジャックのまわり standoff の距離の点を、ロボット側 (角度 0) から順に回して調べ、最初に条件を満たす点を返す.
       - コートの中 (縁から court_margin 以上内側)
       - 根元からの距離が、投げて届く範囲 reach = (最小, 最大) の中
-      - 他のボール (ジャックを含まない) の中心から clearance 以上離れている
-        (近いと、落ちたボールが当たって両方とも動いてしまう)
+      - 落ちてから止まるまでの道筋 (目標から根元の側へ roll [m] の線分) が、他のボールの中心から
+        clearance 以上、ジャックの中心から standoff 以上離れている
+        (投げたボールは目標の手前に落ちて、転がって止まる. 道筋に他のボールがあると当たって両方動く)
+    standoff の円の上に無ければ、standoff × rings の、もっと大きな円の上でも探す
+    (ジャックのすぐ近くがふさがっていても、なるべく近くに投げるため).
     """
     jx, jy = jack
     norm = max(math.hypot(jx, jy), 1e-6)
     toward_robot = math.atan2(-jy / norm, -jx / norm)
-    for a in angles_deg:
-        angle = toward_robot + math.radians(a)
-        x, y = jx + standoff * math.cos(angle), jy + standoff * math.sin(angle)
-        if not inside_rect(x, y, court, court_margin):
-            continue
-        if not reach[0] <= math.hypot(x, y) <= reach[1]:
-            continue
-        if any(b.type != Ball.TYPE_JACK and distance_xy(b.position.x, b.position.y, x, y) < clearance
-               for b in balls):
-            continue
-        return x, y
+    for ring in rings:
+        radius = standoff * ring
+        for a in angles_deg:
+            angle = toward_robot + math.radians(a)
+            x, y = jx + radius * math.cos(angle), jy + radius * math.sin(angle)
+            if not inside_rect(x, y, court, court_margin):
+                continue
+            dist = math.hypot(x, y)
+            if not reach[0] <= dist <= reach[1]:
+                continue
+            landing = (x - x / dist * roll, y - y / dist * roll)
+
+            def blocked(b):
+                limit = standoff if b.type == Ball.TYPE_JACK else clearance
+                d = point_segment_distance((b.position.x, b.position.y), landing, (x, y))
+                return d < limit - 1e-6
+            if any(blocked(b) for b in balls):
+                continue
+            return x, y
     return None

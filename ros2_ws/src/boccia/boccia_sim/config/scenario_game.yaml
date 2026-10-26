@@ -1,14 +1,14 @@
 # 1 試合 (game_manager の /boccia/play_game) を試すためのボール配置
 #
 # ジャックと相手 (青) のボールがコートの中に 1 個ずつ。青はジャックの手前をふさいでいる。
-# 自分 (赤) のボール 3 個は、コートの外 (ボール置き場のあたり) に並べてある = まだ投げていないボール。
+# 自分 (赤) のボール 3 個は、コートの外 (ボール置き場) に x 方向に 10 cm 間隔で並べてある = まだ投げていないボール。
 #   ros2 launch boccia_bringup gazebo.launch.py camera:=true scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_game.yaml
 #   ros2 service call /boccia/play_game std_srvs/srv/Trigger
 
 frame_id: base_link
 balls:
-  - {type: jack, x: 0.38, y: 0.04, z: 0.030}
-  - {type: blue, x: 0.31, y: 0.03, z: 0.030}
-  - {type: red,  x: 0.10, y: -0.30, z: 0.030}
-  - {type: red,  x: 0.10, y: -0.38, z: 0.030}
-  - {type: red,  x: 0.18, y: -0.34, z: 0.030}
+  - {type: jack, x: 0.38, y: 0.04, z: 0.0375}
+  - {type: blue, x: 0.295, y: 0.03, z: 0.0375}
+  - {type: red,  x: 0.07, y: -0.32, z: 0.0375}
+  - {type: red,  x: 0.17, y: -0.32, z: 0.0375}
+  - {type: red,  x: 0.27, y: -0.32, z: 0.0375}

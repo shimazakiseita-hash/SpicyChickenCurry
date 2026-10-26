@@ -1,6 +1,8 @@
 # ボールをつかんで置く・押し出す動作の設定
 #
 # 高さはすべて「ボールの中心」からの値 [m]。実機で少しずつ調整する。
+# move_ball_server は起動したときにこのファイルを読むだけなので、ros2 param set で変えても効かない
+# (書き換えたら起動し直す)。
 
 move_ball_server:
   ros__parameters:
@@ -13,22 +15,29 @@ move_ball_server:
     planning_frame: base_link
 
     # ボールの真上から近づく高さ (開いた指先が keepout_height より上になるようにする)
-    approach_height: 0.13
+    approach_height: 0.15
     # つかむときの、gripper_base_link とボール中心の高さの差 (指の長さ分)
-    # 直径 60 mm のボールでは、0.07 だとボールの上がグリッパーの本体 (gripper_base_link の
-    # 42 mm 下まである) にめり込む. 0.08 で本体との隙間 8 mm、指がボールの中心付近に当たる
-    grasp_height: 0.08
-    # 持ち上げる高さ
-    lift_height: 0.08
+    # グリッパーの本体は gripper_base_link の 42 mm 下まで、閉じた指先は 84 mm 下まである.
+    # 直径 75 mm のボールでは、本体に当たらないようにするとボールの中心は 79.5 mm より下になり、
+    # 指はボールの中心より少し上に当たる (このグリッパーで持てる大きさのぎりぎり).
+    # 0.081 で本体との隙間 1.5 mm
+    grasp_height: 0.081
+    # 持ち上げる高さ (運ぶとき、ボールの下が keepout_height より上になるようにする)
+    lift_height: 0.10
 
     # グリッパーの指の角度 [rad] (crane_x7_gripper_finger_a_joint)
     gripper_open: 0.9      # 指先の間が約 100 mm
-    # 閉じる目標はボールに当たる角度 (直径 60 mm で約 0.52 rad、Gazebo で実測) より深くして握る.
+    # 閉じる目標はボールに当たる角度 (直径 75 mm で約 0.61 rad、Gazebo で実測) より深くして握る.
     # 深すぎると、指がボールで止まったときにコントローラの goal_tolerance (0.1 rad) を超えて
-    # 「失敗」と判定される
-    gripper_close: 0.43
-    # ボールを握ったときに指が止まる角度 (Gazebo で実測)。動き出す前の「指が他のボールに当たらないか」の確認に使う
-    gripper_holding: 0.52
+    # 「失敗」と判定される. ボールが手の真下から少しずれていると止まる角度が大きくなる (1 cm で 0.64 rad)
+    # ので、その分の余裕をとって 0.54 にしている
+    gripper_close: 0.54
+    # ボールを握ったときに指が止まる角度 (Gazebo で実測 0.60〜0.65)。
+    # 動き出す前の「指が他のボールに当たらないか」の確認と、握れたかどうかの判定に使う
+    gripper_holding: 0.61
+    # 閉じたあと、指が gripper_holding ± これ以内で止まっていれば「握れた」とする [rad].
+    # これより深く閉じていたらボールを取り逃している (gripper_close との差より小さくする)
+    grasp_angle_tolerance: 0.06
     # 置くとき、手を下ろす高さの調整 [m]。マイナスにすると、ボールを台に少し押し付けてから指を開く.
     # (2 本の指が同時に離れないと、残った指がボールを横に押してしまうので、台との摩擦で押さえる)
     # 90 g のボールを持つと手が指令より数 mm 高い位置で止まるので、少し深めにしている
@@ -41,8 +50,8 @@ move_ball_server:
     #   push_contact_offset: 押している間の、gripper_base_link からボール中心までの水平距離 (Gazebo で実測)
     push_distance: 0.05
     push_standoff: 0.02
-    push_height: 0.08
-    push_contact_offset: 0.048
+    push_height: 0.085
+    push_contact_offset: 0.056
 
     # 台の上面の高さ [m] (MoveIt に障害物として教える。court.yaml の surface_z と同じ値にする)
     table_surface_z: 0.0
@@ -53,7 +62,7 @@ move_ball_server:
     # 自由な移動 (OMPL) のとき、コートの上のこの高さ [m] までは立ち入り禁止にする
     # (MoveIt はボールの位置を知らないので、低く通ってボールを弾かないように)
     # コートの範囲は court.yaml から読む (launch から court_config を渡す)
-    keepout_height: 0.07
+    keepout_height: 0.085
 
     # 速度・加速度の倍率 (0.0〜1.0)。実機では小さめから始める
     velocity_scaling: 0.3

@@ -64,7 +64,7 @@ class GameManagerNode(Node):
         # mode: throw のときの狙う位置 (jack: ジャックの手前 / param: target_x, target_y)
         self.declare_parameter('throw_target', 'jack')
         # ジャックを狙うとき、ジャックの中心からロボット側へどれだけ手前に落とすか [m] (ボールの直径くらい)
-        self.declare_parameter('jack_standoff', 0.07)
+        self.declare_parameter('jack_standoff', 0.085)
         # ボール置き場 (supply) からこれ以内のボールを「置き場にある」とみなす [m]
         self.declare_parameter('supply_radius', 0.05)
         # 投げ方 (auto: サーバが選ぶ / overhand: 上投げだけ / underhand: 下投げだけ)
@@ -74,11 +74,13 @@ class GameManagerNode(Node):
         self.declare_parameter('game_settle_time', 3.0)
         #   1 試合で投げる最大の回数 (失敗して同じボールを何度も投げ直すのを防ぐ)
         self.declare_parameter('game_max_turns', 6)
-        #   狙う位置と他のボールの中心を、これだけ離す [m] (近いと落ちたボールが当たる)
-        self.declare_parameter('game_clearance', 0.07)
+        #   狙う位置と他のボールの中心を、これだけ離す [m] (近いと落ちたボールが当たる. ボールの直径くらい)
+        self.declare_parameter('game_clearance', 0.085)
+        #   投げたボールが落ちてから止まるまでに転がる距離 [m] (この道筋に他のボールがある狙いは避ける)
+        self.declare_parameter('throw_roll', 0.08)
         #   投げて届く距離 (根元から) [m]. boccia_manipulation/config/throw_table.yaml の範囲に合わせる
-        self.declare_parameter('throw_min_reach', 0.20)
-        self.declare_parameter('throw_max_reach', 0.50)
+        self.declare_parameter('throw_min_reach', 0.22)
+        self.declare_parameter('throw_max_reach', 0.54)
         #   コートの外のボールを拾いに行ける距離 (根元から) [m]
         self.declare_parameter('pick_max_reach', 0.50)
         # これより目標に近いボールは「もう置いてある」とみなして選ばない [m]
@@ -86,14 +88,14 @@ class GameManagerNode(Node):
         # 前に拾った位置からこれ以内のボールは「同じボール」とみなして選ばない [m]
         self.declare_parameter('same_ball_radius', 0.02)
         # 置く場所と他のボールの中心がこれより近いと断る [m]
-        # ボールの直径 (60 mm) + 手の中でのボールの位置のずれ (Gazebo で ±1.5 cm ほど) の余裕.
+        # ボールの直径 (75 mm) + 手の中でのボールの位置のずれ (Gazebo で ±1.5 cm ほど) の余裕.
         # (直径 43 mm のときに、中心どうし 5 cm で運んでいるボールがジャックに当たったことがある)
         # 手 (指) が当たるかどうかは move_ball_server が MoveIt で確かめる
-        self.declare_parameter('place_clearance', 0.075)
+        self.declare_parameter('place_clearance', 0.09)
         # 押し出しの道筋と他のボールの中心がこれより近いと、押している手で弾いてしまうので断る [m]
-        self.declare_parameter('push_clearance', 0.08)
+        self.declare_parameter('push_clearance', 0.095)
         # 押し出しのときに手が動く範囲 (move_ball.yaml の push_distance + push_standoff + push_contact_offset)
-        self.declare_parameter('push_reach_behind', 0.12)
+        self.declare_parameter('push_reach_behind', 0.13)
 
         court_config = self.get_parameter('court_config').value
         if not court_config:
@@ -288,7 +290,8 @@ class GameManagerNode(Node):
         target = choose_game_target(
             (jack.position.x, jack.position.y), balls, self.get_parameter('jack_standoff').value,
             self.get_parameter('game_clearance').value, self.court_rect,
-            (self.get_parameter('throw_min_reach').value, self.get_parameter('throw_max_reach').value))
+            (self.get_parameter('throw_min_reach').value, self.get_parameter('throw_max_reach').value),
+            roll=self.get_parameter('throw_roll').value)
         if target is None:
             return self.finish_game('ジャックのまわりに狙える場所がありません')
         ball = left[0]

@@ -126,7 +126,8 @@ class MoveBallServer(Node):
             ('arm_group', 'arm'), ('gripper_group', 'gripper'),
             ('ee_link', 'crane_x7_gripper_base_link'), ('planning_frame', 'base_link'),
             ('approach_height', 0.13), ('grasp_height', 0.08), ('lift_height', 0.08),
-            ('gripper_open', 0.9), ('gripper_close', 0.43), ('gripper_holding', 0.52),
+            ('gripper_open', 0.9), ('gripper_close', 0.54), ('gripper_holding', 0.61),
+            ('grasp_angle_tolerance', 0.06),
             ('release_clearance', -0.008),
             ('push_standoff', 0.02), ('push_distance', 0.05), ('push_height', 0.08),
             ('push_contact_offset', 0.048),
@@ -435,6 +436,28 @@ class MoveBallServer(Node):
         self.gripper.set_goal_state(robot_state=state)
         self.run(self.gripper, self.gripper_params, what, self.p['gripper_group'])
 
+    def grasp_ball(self):
+        """グリッパーを閉じてボールを握る. 握れたかどうかは、指が止まった角度で決める.
+
+        指がボールに当たって止まると、グリッパーのコントローラは「止まった (stall)」として中止を返す
+        (閉じる目標の角度まで行けないので). それでも閉じる向きの指令は残っていて、指はボールを握り続ける.
+        そこでコントローラの結果ではなく、指が gripper_holding (握ったときの角度) の近くで止まったかを見る.
+        それより深く閉じていたら、ボールを取り逃している.
+        """
+        try:
+            self.set_gripper(self.p['gripper_close'], 'グリッパーを閉じる')
+        except MotionError:
+            pass   # 指がボールで止まると、ここに来る (下で角度を確かめる)
+        time.sleep(0.3)   # 指の角度が新しくなるのを待つ
+        # MoveIt が受け取っている今の関節角から読む (このノード自身の /joint_states の購読は、
+        # Gazebo のカメラなどで重いときに、つながるのが遅れて空のことがあった)
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            angle = float(scene.current_state.get_joint_group_positions(self.p['gripper_group'])[0])
+        holding = self.p['gripper_holding']
+        if not abs(angle - holding) <= self.p['grasp_angle_tolerance']:
+            raise MotionError(f'ボールをつかめませんでした (指が {angle:.2f} rad で止まりました。'
+                              f'握ったときは {holding:.2f} rad のはず)')
+
     def to_planning_frame(self, point: Point, frame: str) -> Point:
         if not frame or frame == self.p['planning_frame']:
             return point
@@ -466,7 +489,7 @@ class MoveBallServer(Node):
         stage('grasp')
         self.set_ball(MOVING_BALL, None, 0.0, add=False)   # 指でつかむので、障害物から外す
         self.move_hand(ball.x, ball.y, ball.z + p['grasp_height'], True, 'つかむ高さへの下降')
-        self.set_gripper(p['gripper_close'], 'グリッパーを閉じる')
+        self.grasp_ball()
         self.attach_ball(MOVING_BALL, ball, diameter)       # ここからはボールを手に付いた物として扱う
         stage('lift')
         self.move_hand(ball.x, ball.y, ball.z + p['lift_height'] + p['grasp_height'], True, '持ち上げ')
@@ -738,9 +761,16 @@ class MoveBallServer(Node):
             predicted = self.predict_throw(direction, release_tilt, speed)
             self.set_ball(MOVING_BALL, None, 0.0, add=False)
             fingers = (p['gripper_open'], p['gripper_holding'])
+            # 投げるときは、なるべく既定の向き (狙いの表を測ったときと同じ向き) でつかむ.
+            # 75 mm のボールは握りが浅く、つかむ向きが変わると手の中でのボールの位置が変わって、
+            # 同じ振り方でも 8 cm ほど手前に落ちた. 指が他のボールに当たるときだけ向きを変える
             pick_yaw = self.find_free_yaw(
                 [((ball.x, ball.y), ball.z + p['grasp_height'], f) for f in fingers],
-                choose_yaw_deg((ball.x, ball.y), obstacles), 'つかむ場所')
+                DEFAULT_YAW_DEG, 'つかむ場所')
+            if pick_yaw != DEFAULT_YAW_DEG:
+                self.get_logger().warning(
+                    f'隣のボールに指が当たるので、いつもと違う向き ({pick_yaw:.0f}°) でつかみます. '
+                    '狙いがずれるかもしれません (置き場のボールは指が開く向き (y) と直角の x 方向に並べる)')
             self.set_ball(MOVING_BALL, ball, diameter)
 
             self.pick_up(stage, ball, diameter, pick_yaw)

@@ -5,7 +5,7 @@ import math
 import pytest
 from boccia_interfaces.msg import Ball
 from boccia_game.selection import (choose_ball, choose_game_target, choose_supply_ball, find_jack,
-                                   throw_target, unplayed_balls)
+                                   point_segment_distance, throw_target, unplayed_balls)
 
 TARGET = (0.35, 0.0)
 
@@ -103,9 +103,29 @@ def test_game_target_goes_around_blocking_ball():
     blocker = make_ball(Ball.TYPE_BLUE, 0.33, 0.0)       # ジャックの手前をふさいでいる
     x, y = choose_game_target((0.40, 0.0), [blocker], 0.07, 0.07, COURT, (0.2, 0.5))
     assert math.hypot(x - 0.40, y) == pytest.approx(0.07)   # ジャックからの距離は同じ
-    assert math.hypot(x - 0.33, y) >= 0.07                  # ふさいでいるボールからは離れる
+    assert math.hypot(x - 0.33, y) >= 0.07 - 1e-6           # ふさいでいるボールからは離れる
+
+
+def test_game_target_avoids_ball_on_rolling_path():
+    # ジャックの手前 8.5 cm の点 (0.315) から、さらに 9 cm 手前 (ボールが落ちて転がってくる道筋) に別のボール
+    on_path = make_ball(Ball.TYPE_BLUE, 0.225, 0.0)
+    straight = choose_game_target((0.40, 0.0), [on_path], 0.085, 0.085, COURT, (0.2, 0.5))
+    assert straight == pytest.approx((0.315, 0.0))              # 止まる位置だけ見れば空いている
+    x, y = choose_game_target((0.40, 0.0), [on_path], 0.085, 0.085, COURT, (0.2, 0.5), roll=0.08)
+    assert abs(y) > 0.03                                         # 道筋を見ると、横にずらす
+
+
+def test_game_target_does_not_roll_over_jack():
+    # ジャックの手前・横がふさがっていても、ジャックの奥 (道筋がジャックを通る) は選ばない
+    jack = make_ball(Ball.TYPE_JACK, 0.40, 0.0)
+    blockers = [make_ball(Ball.TYPE_BLUE, 0.40 + 0.085 * math.cos(math.radians(a)),
+                          0.085 * math.sin(math.radians(a))) for a in (180, 150, 210, 120, 240, 90, 270)]
+    x, y = choose_game_target((0.40, 0.0), [jack, *blockers], 0.085, 0.085, COURT, (0.2, 0.6), roll=0.08)
+    assert math.hypot(x - 0.40, y) > 0.1            # 8.5 cm の円の上は無理なので、大きい円の上
+    assert point_segment_distance((0.40, 0.0), (x - x / math.hypot(x, y) * 0.08,
+                                                y - y / math.hypot(x, y) * 0.08), (x, y)) >= 0.085 - 1e-6
 
 
 def test_game_target_respects_reach_and_court():
     # ジャックがコートの奥の端: 奥側の点はコートの外、手前の点は届かない
-    assert choose_game_target((0.53, 0.0), [], 0.07, 0.07, COURT, (0.2, 0.40)) is None
+    assert choose_game_target((0.53, 0.0), [], 0.07, 0.07, COURT, (0.2, 0.40), rings=(1.0,)) is None

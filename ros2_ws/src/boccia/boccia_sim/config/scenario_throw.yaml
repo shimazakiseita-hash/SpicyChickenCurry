@@ -7,5 +7,5 @@
 
 frame_id: base_link
 balls:
-  - {type: jack, x: 0.33, y: 0.06, z: 0.030}
-  - {type: red,  x: 0.10, y: -0.30, z: 0.030}
+  - {type: jack, x: 0.33, y: 0.06, z: 0.0375}
+  - {type: red,  x: 0.10, y: -0.30, z: 0.0375}

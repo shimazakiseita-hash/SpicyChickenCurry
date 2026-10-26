@@ -6,7 +6,7 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
 
 注意: Gazebo の球には転がり抵抗が無い (SDF の velocity_decay も今の Gazebo では効かない).
 そのままでは少し押しただけで止まらずに転がり続けるので、代わりに Hydrodynamics プラグイン
-(本来は水中ロボット用) で、ボールの回転に比例する抵抗をかけている (rolling_damping).
+(本来は水中ロボット用) で、ボールの回転に比例する抵抗をかけている (rolling_decay).
 転がるボールは回転が遅くなることで止まる. 並進 (飛んでいる間の動き) には抵抗をかけない
 (並進にかけると、ボールが回ったときに空中でも空気抵抗のように効き、落ちるのが遅くなる).
 本物の転がり抵抗とは性質が違う近似なので、段階 2 で転がる距離を扱うときは、
@@ -21,9 +21,13 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
   base_z_in_gazebo: Gazebo のワールド座標で見た base_link の高さ (crane_x7_with_table の -z)
   remove_models:    取り除くモデル名のリスト
   mass, friction:   ボールの質量 [kg] (0 なら court.yaml の値) と摩擦係数
-  rolling_damping:  転がり抵抗の代わりの抵抗. 転がる速さ 1 m/s あたりの抵抗 [N] に相当する値
-                    (回転の抵抗 = rolling_damping × 半径^2) (上の注意を参照).
-                    実物のミニボッチャのボールは柔らかくてほとんど転がらないので、強めにしている
+  rolling_decay:    転がる速さが 1 秒あたりどれだけの割合で減るか [1/s] (上の注意を参照).
+                    転がるボールは、だいたい 速さ / rolling_decay [m] 転がって止まる (8 なら 0.5 m/s で約 6 cm).
+                    本物の転がり抵抗は重さに比例するので、重さ・大きさが変わっても止まり方が同じになるように、
+                    回転の抵抗 = rolling_decay × (台との接点まわりの慣性モーメント 1.4 × 質量 × 半径^2) としている.
+                    (前は「回転の抵抗 = 1.0 × 半径^2」で重さを考えておらず、210 g のボールが 90 g の 2 倍以上転がった.
+                     8 は、その前の 60 mm・90 g のボールと同じ止まり方になる値)
+                    実物のミニボッチャのボールは柔らかくてほとんど転がらないので、実物で測って合わせること
 """
 
 import subprocess
@@ -56,7 +60,7 @@ class GazeboBallSpawner(Node):
         for name, default in [
             ('scenario', ''), ('court_config', ''), ('world', 'default'),
             ('base_z_in_gazebo', 1.015), ('remove_models', ['wood_cube_5cm']),
-            ('mass', 0.0), ('friction', 1.0), ('rolling_damping', 1.0),
+            ('mass', 0.0), ('friction', 1.0), ('rolling_decay', 8.0),
         ]:
             self.declare_parameter(name, default)
 
@@ -88,7 +92,7 @@ class GazeboBallSpawner(Node):
         # 質量はパラメータで指定がなければ court.yaml の値を使う
         mass = self.get_parameter('mass').value or court['ball']['mass']
         mu = self.get_parameter('friction').value
-        damping = self.get_parameter('rolling_damping').value
+        decay = self.get_parameter('rolling_decay').value
         for i, ball in enumerate(scenario['balls'], start=1):
             kind = ball['type']
             diameter = court['ball']['jack_diameter' if kind == 'jack' else 'diameter']
@@ -96,7 +100,7 @@ class GazeboBallSpawner(Node):
             name = f'boccia_ball_{i}_{kind}'
             self.remove(name)
             sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
-                                  rdamp=-damping * r * r,
+                                  rdamp=-decay * 1.4 * mass * r * r,
                                   color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない
             # 台にめり込まないよう 1 mm 浮かせて置く
             req = (f"sdf: '{sdf}' name: \"{name}\" pose: {{position: "

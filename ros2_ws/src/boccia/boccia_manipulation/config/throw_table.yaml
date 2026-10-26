@@ -7,36 +7,38 @@
 # ThrowBall で aim: true のとき、move_ball_server がこの表を補間して投げ方を決める (targeting.py)。
 # 実機・ボール・投げ方の設定 (move_ball.yaml) を変えたら、throw_sweep で測り直して作り直す。
 
-source: Gazebo 2026-10-26 (各条件 3 回)
+source: Gazebo 2026-10-26 (直径 75 mm・210 g、各条件 3 回)
 position: final
 entries:
-- {style: overhand, release_tilt: -0.15, speed: 0.8, forward: 0.3177, side: -0.0449, spread: 0.0127, count: 3}
-- {style: overhand, release_tilt: -0.15, speed: 1.0, forward: 0.346, side: -0.0271, spread: 0.0029, count: 3}
-- {style: overhand, release_tilt: -0.15, speed: 1.25, forward: 0.3874, side: -0.0191, spread: 0.0107, count: 3}
-- {style: overhand, release_tilt: -0.15, speed: 1.5, forward: 0.4294, side: -0.0271, spread: 0.0026, count: 3}
-- {style: overhand, release_tilt: -0.15, speed: 1.75, forward: 0.4727, side: -0.0335, spread: 0.0108, count: 3}
-- {style: overhand, release_tilt: -0.15, speed: 2.0, forward: 0.5107, side: -0.0319, spread: 0.0143, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 0.8, forward: 0.2527, side: -0.0368, spread: 0.0121, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 1.0, forward: 0.289, side: -0.0343, spread: 0.0156, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 1.25, forward: 0.3381, side: -0.0454, spread: 0.0128, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 1.5, forward: 0.3838, side: -0.0444, spread: 0.0141, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 1.75, forward: 0.4288, side: -0.0364, spread: 0.0147, count: 3}
-- {style: overhand, release_tilt: 0.0, speed: 2.0, forward: 0.4842, side: -0.0459, spread: 0.0146, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 0.8, forward: 0.1861, side: -0.0376, spread: 0.0128, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 1.0, forward: 0.2264, side: -0.0448, spread: 0.0122, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 1.25, forward: 0.275, side: -0.0467, spread: 0.0133, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 1.5, forward: 0.3166, side: -0.0456, spread: 0.013, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 1.75, forward: 0.3662, side: -0.0372, spread: 0.0122, count: 3}
-- {style: overhand, release_tilt: 0.15, speed: 2.0, forward: 0.4212, side: -0.0377, spread: 0.0126, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 0.5, forward: 0.3904, side: -0.0164, spread: 0.0112, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 0.6, forward: 0.3903, side: -0.0285, spread: 0.0116, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 0.7, forward: 0.4057, side: -0.021, spread: 0.0115, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 0.8, forward: 0.4144, side: -0.0263, spread: 0.0109, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 0.9, forward: 0.4207, side: -0.0147, spread: 0.0155, count: 3}
-- {style: underhand, release_tilt: 0.0, speed: 1.0, forward: 0.4271, side: -0.0141, spread: 0.0106, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 0.5, forward: 0.344, side: -0.0136, spread: 0.0101, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 0.6, forward: 0.3447, side: -0.0104, spread: 0.016, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 0.7, forward: 0.357, side: -0.0156, spread: 0.0193, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 0.8, forward: 0.3618, side: -0.0141, spread: 0.0188, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 0.9, forward: 0.3753, side: -0.0148, spread: 0.0236, count: 3}
-- {style: underhand, release_tilt: 0.1, speed: 1.0, forward: 0.3886, side: -0.0221, spread: 0.0109, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 0.8, forward: 0.3189, side: -0.0284, spread: 0.0142, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 1.0, forward: 0.3564, side: -0.0291, spread: 0.0151, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 1.25, forward: 0.3936, side: -0.0388, spread: 0.0028, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 1.5, forward: 0.44, side: -0.0379, spread: 0.0011, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 1.75, forward: 0.4727, side: -0.0203, spread: 0.023, count: 3}
+- {style: overhand, release_tilt: -0.15, speed: 2.0, forward: 0.5293, side: -0.0183, spread: 0.0153, count: 3}
+- {style: overhand, release_tilt: 0.0, speed: 0.8, forward: 0.2529, side: -0.0392, spread: 0.0025, count: 3}
+- {style: overhand, release_tilt: 0.0, speed: 1.0, forward: 0.2928, side: -0.0397, spread: 0.0028, count: 3}
+- {style: overhand, release_tilt: 0.0, speed: 1.25, forward: 0.3415, side: -0.0221, spread: 0.0051, count: 3}
+- {style: overhand, release_tilt: 0.0, speed: 1.5, forward: 0.3945, side: -0.0172, spread: 0.0032, count: 3}
+- {style: overhand, release_tilt: 0.0, speed: 1.75, forward: 0.4495, side: -0.0258, spread: 0.0399, count: 2}
+- {style: overhand, release_tilt: 0.0, speed: 2.0, forward: 0.5458, side: -0.0106, spread: 0.0019, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 0.8, forward: 0.2144, side: -0.0168, spread: 0.0081, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 1.0, forward: 0.243, side: -0.0203, spread: 0.0198, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 1.25, forward: 0.337, side: -0.0088, spread: 0.0032, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 1.5, forward: 0.3923, side: -0.0099, spread: 0.0046, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 1.75, forward: 0.4543, side: -0.0095, spread: 0.0021, count: 3}
+- {style: overhand, release_tilt: 0.15, speed: 2.0, forward: 0.5029, side: -0.0097, spread: 0.0049, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.4, forward: 0.3904, side: -0.0118, spread: 0.0066, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.5, forward: 0.3915, side: -0.0123, spread: 0.0096, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.6, forward: 0.4109, side: -0.0122, spread: 0.0102, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.7, forward: 0.4282, side: -0.012, spread: 0.0069, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.8, forward: 0.4254, side: -0.0053, spread: 0.0243, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 0.9, forward: 0.4275, side: -0.0163, spread: 0.0101, count: 3}
+- {style: underhand, release_tilt: 0.0, speed: 1.0, forward: 0.4269, side: -0.0176, spread: 0.0015, count: 2}
+- {style: underhand, release_tilt: 0.1, speed: 0.4, forward: 0.3433, side: -0.0161, spread: 0.0126, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 0.5, forward: 0.3451, side: -0.0129, spread: 0.0125, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 0.6, forward: 0.3713, side: -0.0149, spread: 0.013, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 0.7, forward: 0.367, side: -0.0165, spread: 0.019, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 0.8, forward: 0.3915, side: -0.0123, spread: 0.0192, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 0.9, forward: 0.385, side: -0.0134, spread: 0.0237, count: 3}
+- {style: underhand, release_tilt: 0.1, speed: 1.0, forward: 0.3659, side: -0.0144, spread: 0.0073, count: 3}

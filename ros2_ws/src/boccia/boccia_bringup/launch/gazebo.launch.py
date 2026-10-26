@@ -17,6 +17,7 @@
        camera:=true   Gazebo の RGB-D カメラの画像を RealSense と同じトピック名に流し、ball_detector が /boccia/balls を出す.
                       本当の位置は /boccia/balls_truth に出す (検出の誤差を見るため)
   → core.launch.py (得点計算・試合進行・アーム動作、use_sim_time:=true)
+  → camera:=true なら、さらに 15 秒待ってからカメラの画像を流す (下のコメント参照)
 """
 
 import os
@@ -46,7 +47,7 @@ def launch_setup(context):
 
     world = os.path.join(tempfile.gettempdir(), f'boccia_world_{os.getpid()}.sdf')
     with open(world, 'w') as f:
-        f.write(make_world(court, extrinsics, camera=use_camera, camera_topic=CAMERA_TOPIC))
+        f.write(make_world(court, extrinsics, camera=use_camera, camera_topic=CAMERA_TOPIC, rate=5.0))
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
@@ -64,10 +65,11 @@ def launch_setup(context):
         PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
         launch_arguments={'use_sim_time': 'true'}.items())
     later = [spawner, ball_publisher, core]
+    camera_nodes = []
 
     if use_camera:
         perception = get_package_share_directory('boccia_perception')
-        later += [
+        camera_nodes += [
             # Gazebo のカメラ → RealSense と同じ ROS のトピック名
             Node(package='ros_gz_bridge', executable='parameter_bridge', name='camera_bridge',
                  output='screen',
@@ -90,7 +92,12 @@ def launch_setup(context):
                  parameters=[os.path.join(perception, 'config', 'ball_detector.yaml'),
                              {'court_config': court_config, 'use_sim_time': True}]),
         ]
-    return [gazebo, TimerAction(period=LaunchConfiguration('startup_delay'), actions=later)]
+    # カメラの画像 (カラーと深度で毎秒 10 MB ほど) は、ほかのノードが全部起動して互いを見つけ終わってから流す.
+    # 起動中に流すと、ノードどうしが互いを見つけるための通信が取りこぼされ、MoveIt がグリッパーの
+    # コントローラを最後まで見つけられないことがあった (「Action client not connected」)
+    delay = float(LaunchConfiguration('startup_delay').perform(context))
+    return [gazebo, TimerAction(period=delay, actions=later),
+            TimerAction(period=delay + 15.0, actions=camera_nodes)]
 
 
 def generate_launch_description():
