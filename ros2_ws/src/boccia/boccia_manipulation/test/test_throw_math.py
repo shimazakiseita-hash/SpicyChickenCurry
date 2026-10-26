@@ -49,3 +49,18 @@ def test_predict_landing_upward_throw():
     x, y = predict_landing((0.0, 0.0, z0), (0.5, 0.5, vz), radius=r)
     assert x == pytest.approx(0.5 * t) and y == pytest.approx(0.5 * t)
     assert np.hypot(x, y) == pytest.approx(0.5 * math.sqrt(2) * t)
+
+
+def test_overhand_style_keeps_elbow_straight():
+    from boccia_manipulation.throw_math import ELBOW_JOINT, TILT_JOINT, ThrowStyle, throw_joint_angles
+    style = ThrowStyle(bend=-1.55, wrist=1.5708)
+    q = throw_joint_angles(style, 0.0, 0.3)
+    assert q[TILT_JOINT] == 0.3 and q[ELBOW_JOINT] == 0.0
+
+
+def test_underhand_style_extends_elbow_as_shoulder_swings_forward():
+    from boccia_manipulation.throw_math import ELBOW_JOINT, ThrowStyle, throw_joint_angles
+    style = ThrowStyle(bend=1.5, wrist=1.5708, elbow_ref=-2.2, tilt_ref=0.0, elbow_ratio=2.0)
+    behind = throw_joint_angles(style, 0.0, 0.1)[ELBOW_JOINT]
+    front = throw_joint_angles(style, 0.0, -0.1)[ELBOW_JOINT]
+    assert behind == pytest.approx(-2.4) and front == pytest.approx(-2.0)   # 前に振ると肘が伸びる

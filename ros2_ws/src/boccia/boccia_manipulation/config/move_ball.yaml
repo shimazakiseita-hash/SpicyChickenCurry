@@ -73,3 +73,16 @@ move_ball_server:
     swing_start_delay: 0.3
     throw_bend: -1.55
     throw_wrist: 1.5708
+    # 下投げ (style = UNDERHAND). 肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_tilt_ref - 肩)
+    #   肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす (肩 1 rad あたり肘 2 rad)
+    #   underhand_bend: 手首を曲げて、振り上げる向きに指先を向ける (手のひらでボールを押す)
+    #   この値は、手のひらの向き・離す高さ (0.25 m 付近)・振りの最低点 (台から 15 cm 以上) を
+    #   順運動学で探して決めた. 肩 0.6〜1.2 rad/s で x 0.26〜0.38 m に落ちる
+    underhand_tilt_ref: 0.0
+    underhand_elbow_ref: -2.2
+    underhand_elbow_ratio: 2.0
+    underhand_bend: 1.5
+    underhand_wrist: 1.5708
+    # 下投げでは、指を開いてもボールは手のひらに乗ったまま (重力で押し付けられて) 離れず、
+    # 手が減速し始めた瞬間に離れる. そこで減速を離す角度ちょうどから始め、指はその少し前に開いておく [s]
+    underhand_open_lead: 0.1

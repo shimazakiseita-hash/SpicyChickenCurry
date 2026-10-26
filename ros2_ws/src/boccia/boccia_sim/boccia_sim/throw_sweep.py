@@ -90,6 +90,8 @@ def main():
     parser.add_argument('--leads', type=float, nargs='+', default=[0.0])
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--direction-deg', type=float, default=0.0)
+    parser.add_argument('--style', choices=['overhand', 'underhand'], default='overhand',
+                        help='overhand: 上投げ / underhand: 下投げ')
     parser.add_argument('--out', default='')
     parser.add_argument('--world', default='default')
     parser.add_argument('--base-z', type=float, default=1.015)
@@ -147,6 +149,8 @@ def main():
                 supply['x'], supply['y'], radius)
             goal.direction = math.radians(args.direction_deg)
             goal.swing_speed, goal.release_tilt, goal.release_lead = speed, tilt, lead
+            goal.style = (ThrowBall.Goal.STYLE_UNDERHAND if args.style == 'underhand'
+                          else ThrowBall.Goal.STYLE_OVERHAND)
             future = client.send_goal_async(goal)
             rclpy.spin_until_future_complete(node, future)
             res_future = future.result().get_result_async()

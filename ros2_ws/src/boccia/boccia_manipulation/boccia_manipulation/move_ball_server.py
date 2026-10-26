@@ -58,7 +58,8 @@ from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from boccia_manipulation.throw_math import plan_swing, predict_landing
+from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, TILT_JOINT, ThrowStyle,
+                                            plan_swing, predict_landing, throw_joint_angles)
 
 # グリッパーを真下に向ける姿勢 (roll, pitch) [deg]. yaw (真下を向いたままの回転) は場面ごとに選ぶ.
 # 指は gripper_base_link の x 軸方向に開くので、yaw [deg] のとき指が開く向きは
@@ -76,12 +77,7 @@ GRIPPER_LINKS = ['crane_x7_gripper_base_link', 'crane_x7_gripper_finger_a_link',
                  'crane_x7_gripper_finger_b_link']
 # 動かす (つかむ・投げる) ボールの、MoveIt での名前
 MOVING_BALL = 'boccia_moving_ball'
-# 投球で振る関節と、向きを決める関節
-TILT_JOINT = 'crane_x7_shoulder_revolute_part_tilt_joint'
-PAN_JOINT = 'crane_x7_shoulder_fixed_part_pan_joint'
 FINGER_JOINT = 'crane_x7_gripper_finger_a_joint'
-WRIST_JOINT = 'crane_x7_wrist_joint'
-WRIST_BEND_JOINT = 'crane_x7_lower_arm_revolute_part_joint'
 # 「短い移動」で許す関節角の変化の最大値 [rad]. これより大きいと別の姿勢に飛んだとみなす
 MAX_SHORT_MOVE_JOINT_CHANGE = 0.8
 # solve_ik_near の設定: 繰り返し回数、許容誤差 [m] [rad]、1 回の最大の動き、減衰
@@ -141,6 +137,14 @@ class MoveBallServer(Node):
             # 乗ったまま離れない. さらに 90° 回して (throw_wrist) 指が左右に開くようにする
             # (前後に開くと、前の指がボールの通り道をふさぐ)
             ('throw_bend', -1.55), ('throw_wrist', 1.5708),
+            # 下投げ: 肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす
+            # (肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_tilt_ref - 肩))
+            ('underhand_tilt_ref', 0.0), ('underhand_elbow_ref', -2.2),
+            ('underhand_elbow_ratio', 2.0), ('underhand_bend', 1.5), ('underhand_wrist', 1.5708),
+            # 下投げでは、指を開いてもボールは手のひらに押し付けられたまま (重力で) 離れず、
+            # 手が減速し始めた瞬間に離れる. そこで減速を release_tilt ちょうどから始め、
+            # 指はそれより underhand_open_lead [s] 前に開いておく
+            ('underhand_open_lead', 0.1),
             ('arm_controller', '/crane_x7_arm_controller/follow_joint_trajectory'),
             ('gripper_controller', '/crane_x7_gripper_controller/gripper_cmd'),
         ]
@@ -581,16 +585,20 @@ class MoveBallServer(Node):
 
     # ---- 投球 ----
 
+    def throw_style(self, style):
+        p = self.p
+        if style == ThrowBall.Goal.STYLE_UNDERHAND:
+            return ThrowStyle(bend=p['underhand_bend'], wrist=p['underhand_wrist'],
+                              elbow_ref=p['underhand_elbow_ref'], tilt_ref=p['underhand_tilt_ref'],
+                              elbow_ratio=p['underhand_elbow_ratio'])
+        return ThrowStyle(bend=p['throw_bend'], wrist=p['throw_wrist'])
+
     def arm_joints(self, direction, tilt):
-        """投げる姿勢の関節角 (根元の旋回 = direction、肩 = tilt、手首 = throw_bend / throw_wrist、それ以外は 0)."""
+        """投げる姿勢の関節角 (今の投げ方 self.style で、肩 = tilt のとき)."""
         names = self.moveit.get_robot_model().get_joint_model_group(
             self.p['arm_group']).active_joint_model_names
-        q = np.zeros(len(names))
-        q[names.index(PAN_JOINT)] = direction
-        q[names.index(TILT_JOINT)] = tilt
-        q[names.index(WRIST_BEND_JOINT)] = self.p['throw_bend']
-        q[names.index(WRIST_JOINT)] = self.p['throw_wrist']
-        return names, q
+        angles = throw_joint_angles(self.style, direction, tilt)
+        return names, np.array([angles.get(n, 0.0) for n in names])
 
     def ball_center(self, direction, tilt):
         """投げる姿勢で握っているボールの中心の位置 (base_link). 指の向き (gripper の z 軸) に grasp_height 先."""
@@ -623,6 +631,7 @@ class MoveBallServer(Node):
             _, q = self.arm_joints(direction, tilt)
             v = np.zeros(len(names))
             v[names.index(TILT_JOINT)] = vel
+            v[names.index(ELBOW_JOINT)] = -self.style.elbow_ratio * vel   # 肩が前に倒れると肘が伸びる
             sec = int(t)
             traj.points.append(JointTrajectoryPoint(
                 positions=q.tolist(), velocities=v.tolist(),
@@ -655,23 +664,28 @@ class MoveBallServer(Node):
         ball = goal.ball.position
         self.get_logger().info(
             f'投球: ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(goal.direction):.1f}° '
-            f'速さ {goal.swing_speed:.2f} rad/s 離す角度 {goal.release_tilt:+.3f} rad')
+            f'速さ {goal.swing_speed:.2f} rad/s 離す角度 {goal.release_tilt:+.3f} rad '
+            f'[{"下投げ" if goal.style == ThrowBall.Goal.STYLE_UNDERHAND else "上投げ"}]')
         stage = self.stage_reporter(goal_handle, ThrowBall.Feedback)
         p = self.p
+        self.style = self.throw_style(goal.style)
         obstacles = list(goal.obstacles)
         names, diameter = self.add_obstacles(goal.ball, obstacles)
         result = ThrowBall.Result()
         try:
             stage('check')
-            plan = plan_swing(goal.swing_speed, goal.release_tilt, p['swing_accel'])
-            joint_names, _ = self.arm_joints(goal.direction, 0.0)
-            i_tilt, i_pan = joint_names.index(TILT_JOINT), joint_names.index(PAN_JOINT)
+            underhand = goal.style == ThrowBall.Goal.STYLE_UNDERHAND
+            # 下投げは「減速し始め = 離れる瞬間」なので、離す角度から先の一定速の区間を作らない
+            plan = plan_swing(goal.swing_speed, goal.release_tilt, p['swing_accel'],
+                              margin_after=0.0 if underhand else 0.15)
             for tilt in (plan.start_tilt, plan.end_tilt):
-                if not self.joint_low[i_tilt] <= tilt <= self.joint_high[i_tilt]:
-                    raise MotionError(f'振りの角度 {tilt:+.2f} rad が肩の可動範囲を超えます '
+                names, q = self.arm_joints(goal.direction, tilt)
+                outside = [n for n, a, lo, hi in zip(names, q, self.joint_low, self.joint_high)
+                           if not lo <= a <= hi]
+                if outside:
+                    raise MotionError(f'振りの{"始め" if tilt == plan.start_tilt else "終わり"}で '
+                                      f'{", ".join(outside)} が可動範囲を超えます '
                                       '(速さを下げるか、離す角度を変えてください)')
-            if not self.joint_low[i_pan] <= goal.direction <= self.joint_high[i_pan]:
-                raise MotionError('投げる向きが根元の旋回の可動範囲を超えます')
             predicted = self.predict_throw(goal.direction, goal.release_tilt, goal.swing_speed)
             self.set_ball(MOVING_BALL, None, 0.0, add=False)
             fingers = (p['gripper_open'], p['gripper_holding'])
@@ -693,7 +707,8 @@ class MoveBallServer(Node):
 
             stage('swing')
             start, sent = self.send_swing(goal.direction, plan)
-            release_at = start + plan.release_time - goal.release_lead
+            release_at = (start + plan.release_time - goal.release_lead
+                          - (p['underhand_open_lead'] if underhand else 0.0))
             while self.now_s() < release_at:      # 決めた時刻まで待って指を開く
                 time.sleep(0.0005)
             self.open_gripper_now()

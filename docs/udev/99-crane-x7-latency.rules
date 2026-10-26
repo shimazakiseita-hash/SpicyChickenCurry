@@ -1,0 +1,10 @@
+# CRANE-X7 の USB シリアル (FTDI) を挿したときに、latency_timer を 1 ms にする.
+# (既定の 16 ms だと 200 Hz で制御できない. 公式手順: crane_x7_control/README.md)
+#
+# 入れ方:
+#   sudo cp docs/udev/99-crane-x7-latency.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+#   (そのあと CRANE-X7 の USB を挿し直す)
+# 確かめ方:
+#   cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer   # 1 と出れば OK
+ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"

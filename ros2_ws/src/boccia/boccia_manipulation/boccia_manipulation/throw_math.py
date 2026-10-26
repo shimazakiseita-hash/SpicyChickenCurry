@@ -1,8 +1,13 @@
 """投球の計算 (ROS や MoveIt に依存しない部分. テストしやすくするため分けている).
 
-一番簡単な投げ方: 肩の上下の関節 (tilt) だけを、後ろ (プラス) から前 (マイナス) へ振る.
+振りはどの投げ方でも、肩の上下の関節 (tilt) を後ろ (プラス) から前 (マイナス) へ動かす.
 振り方は「止まった状態 → 一定の角加速度で加速 → 一定の速さ → 減速して止まる」.
 指を開く角度 (release_tilt) は、必ず一定の速さの区間の中に入るようにする.
+
+投げ方 (ThrowStyle):
+  上投げ: 腕をまっすぐ上に伸ばし、肩だけを振る (肘は 0 のまま)
+  下投げ: 肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす
+          (肘 = elbow_ref + elbow_ratio × (tilt_ref - tilt)). 手が下から前上へ振り上がる
 """
 
 from dataclasses import dataclass
@@ -10,6 +15,32 @@ from dataclasses import dataclass
 import numpy as np
 
 GRAVITY = 9.81
+
+PAN_JOINT = 'crane_x7_shoulder_fixed_part_pan_joint'
+TILT_JOINT = 'crane_x7_shoulder_revolute_part_tilt_joint'
+ELBOW_JOINT = 'crane_x7_upper_arm_revolute_part_rotate_joint'
+WRIST_BEND_JOINT = 'crane_x7_lower_arm_revolute_part_joint'
+WRIST_JOINT = 'crane_x7_wrist_joint'
+
+
+@dataclass
+class ThrowStyle:
+    """投げ方. 肩 (tilt) の角度から、ほかの関節の角度が決まる."""
+
+    bend: float               # 手首の曲げ [rad] (手のひらがボールを後ろから押す向きにする)
+    wrist: float              # 手首の回転 [rad] (指が投げる向きと直角に開くようにする)
+    elbow_ref: float = 0.0    # tilt = tilt_ref のときの肘の角度 [rad]
+    tilt_ref: float = 0.0
+    elbow_ratio: float = 0.0  # 肩が 1 rad 前に倒れるあいだに肘が伸びる角度 [rad] (0 なら肘は動かない)
+
+    def elbow(self, tilt: float) -> float:
+        return self.elbow_ref + self.elbow_ratio * (self.tilt_ref - tilt)
+
+
+def throw_joint_angles(style: ThrowStyle, direction: float, tilt: float) -> dict[str, float]:
+    """投げる姿勢の関節角. 書いていない関節 (上腕・前腕のねじり) は 0."""
+    return {PAN_JOINT: direction, TILT_JOINT: tilt, ELBOW_JOINT: style.elbow(tilt),
+            WRIST_BEND_JOINT: style.bend, WRIST_JOINT: style.wrist}
 
 
 @dataclass
