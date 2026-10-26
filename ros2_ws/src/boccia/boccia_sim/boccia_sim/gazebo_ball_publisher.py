@@ -5,7 +5,7 @@
 動かせるようになったら、それと比べる正解データとしても使える.
 
 入力: Gazebo のトピック /world/<world>/pose/info (gz-transport で直接読む)
-出力: /boccia/balls (BallArray, base_link 座標)
+出力: /boccia/balls (BallArray, base_link 座標. パラメータ topic で変えられる)
 
 対象は gazebo_ball_spawner が置いたモデル (名前が boccia_ball_<番号>_<種類>).
 台から落ちたボール (base_link で z < -0.1) は出さない.
@@ -34,6 +34,9 @@ class GazeboBallPublisher(Node):
         self.declare_parameter('base_z_in_gazebo', 1.015)
         self.declare_parameter('court_config', '')
         self.declare_parameter('rate', 5.0)
+        # 出すトピック. カメラで検出するとき (gazebo.launch.py camera:=true) は /boccia/balls_truth にして、
+        # 検出結果 (/boccia/balls) と比べる正解データにする
+        self.declare_parameter('topic', '/boccia/balls')
 
         court_path = self.get_parameter('court_config').value
         if not court_path:
@@ -51,7 +54,7 @@ class GazeboBallPublisher(Node):
         if not self.gz_node.subscribe(Pose_V, self.gz_topic, self.on_gz_poses):
             raise RuntimeError(f'Gazebo のトピック {self.gz_topic} を購読できません')
 
-        self.pub = self.create_publisher(BallArray, '/boccia/balls', 10)
+        self.pub = self.create_publisher(BallArray, self.get_parameter('topic').value, 10)
         self.create_timer(1.0 / self.get_parameter('rate').value, self.on_timer)
         self.get_logger().info(f'Gazebo のボール位置を {self.gz_topic} から読みます')
 

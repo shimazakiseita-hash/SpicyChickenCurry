@@ -8,7 +8,7 @@
   2. 色でボール候補を探す (detection.find_blobs)
   3. 深度から 3 次元位置を求める (カメラ座標系)
   4. TF でカメラ座標系 → target_frame (base_link) に変換
-  5. BallArray として出す
+  5. 台の上のボールの高さに無いものを捨てて、BallArray として出す
 """
 
 import rclpy
@@ -41,6 +41,7 @@ class BallDetectorNode(Node):
         self.declare_parameter('max_radius_px', 80.0)
         self.declare_parameter('min_depth', 0.2)
         self.declare_parameter('max_depth', 2.0)
+        self.declare_parameter('max_height_error', 0.03)
         # boccia_bringup/config/court.yaml のパス (ボールの直径を読む. launch ファイルから渡す)
         self.declare_parameter('court_config', '')
 
@@ -48,7 +49,9 @@ class BallDetectorNode(Node):
         if not court_config:
             raise RuntimeError('court_config パラメータに court.yaml のパスを指定してください')
         with open(court_config) as f:
-            ball = yaml.safe_load(f)['ball']
+            court = yaml.safe_load(f)
+        ball = court['ball']
+        self.surface_z = court['court']['surface_z']
         self.radius = {'jack': ball['jack_diameter'] / 2, 'red': ball['diameter'] / 2,
                        'blue': ball['diameter'] / 2}
         self.types = {'jack': Ball.TYPE_JACK, 'red': Ball.TYPE_RED, 'blue': Ball.TYPE_BLUE}
@@ -76,6 +79,8 @@ class BallDetectorNode(Node):
     def on_images(self, color_msg: Image, depth_msg: Image, info_msg: CameraInfo):
         color = self.bridge.imgmsg_to_cv2(color_msg, 'bgr8')
         depth = self.bridge.imgmsg_to_cv2(depth_msg, 'passthrough')
+        # RealSense は 16UC1 [mm]、Gazebo のカメラは 32FC1 [m]
+        depth_scale = 1.0 if depth_msg.encoding == '32FC1' else 0.001
         fx, fy, cx, cy = info_msg.k[0], info_msg.k[4], info_msg.k[2], info_msg.k[5]
         # 画像のゆがみ (レンズの歪み) は補正していない. RealSense のカラー画像は歪みがほぼ 0
 
@@ -94,7 +99,7 @@ class BallDetectorNode(Node):
         out.header.frame_id = self.target_frame
         min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
         for blob in blobs:
-            d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px)
+            d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px, depth_scale)
             if d is None or not min_depth <= d <= max_depth:
                 continue   # 深度が取れない・範囲外 (測定エラー) は捨てる
             radius = self.radius[blob.kind]
@@ -105,6 +110,8 @@ class BallDetectorNode(Node):
             ball = Ball()
             ball.type = self.types[blob.kind]
             ball.position = do_transform_point(point, tf).point
+            if abs(ball.position.z - (self.surface_z + radius)) > self.get_parameter('max_height_error').value:
+                continue   # 台の上に無い (ロボットの部品や、持ち上げたボール)
             ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
             ball.confidence = blob.score
             out.balls.append(ball)

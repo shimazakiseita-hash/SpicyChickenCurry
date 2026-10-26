@@ -88,6 +88,7 @@ def surface_depth(depth_image: np.ndarray, u: float, v: float, radius_px: float,
 
     中心 1 画素だけだと穴 (0) やノイズに弱いので、半径の半分の円の中の、
     0 以外の値の中央値を使う. RealSense の深度画像は 16bit 整数 [mm] なので depth_scale=0.001.
+    Gazebo の深度画像は小数 [m] (32FC1) なので depth_scale=1.0.
     """
     h, w = depth_image.shape[:2]
     r = max(1, int(radius_px / 2))
@@ -95,7 +96,7 @@ def surface_depth(depth_image: np.ndarray, u: float, v: float, radius_px: float,
     ys, xs = np.ogrid[max(0, v0 - r):min(h, v0 + r + 1), max(0, u0 - r):min(w, u0 + r + 1)]
     inside = (xs - u0) ** 2 + (ys - v0) ** 2 <= r * r
     values = depth_image[max(0, v0 - r):min(h, v0 + r + 1), max(0, u0 - r):min(w, u0 + r + 1)][inside]
-    values = values[values > 0]
+    values = values[np.isfinite(values) & (values > 0)]   # 0・NaN・inf は測れなかった画素
     if values.size == 0:
         return None
     return float(np.median(values)) * depth_scale

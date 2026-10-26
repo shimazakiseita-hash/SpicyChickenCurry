@@ -12,7 +12,7 @@ from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL, Camera, RenderBall, rend
 CAMERA = Camera(640, 480, 615.0, 615.0, 320.0, 240.0)
 # ball_detector.yaml と同じ色の範囲
 HSV_RANGES = {
-    'jack': [([0, 0, 180], [179, 50, 255])],
+    'jack': [([0, 0, 140], [179, 40, 255])],
     'red': [([0, 120, 70], [10, 255, 255]), ([170, 120, 70], [179, 255, 255])],
     'blue': [([100, 120, 50], [130, 255, 255])],
 }

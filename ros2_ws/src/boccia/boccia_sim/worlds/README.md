@@ -1,12 +1,15 @@
-# Gazebo ワールド（L2、未作成）
+# Gazebo ワールド（L2）
 
-L0・L1 で一通り動くようになったら、ここに Gazebo 用のワールドファイル（`.sdf`）を置きます。
+ワールドファイルはここには置かず、起動のたびに `boccia_sim/world.py` が作ります
+（`gazebo.launch.py` が一時ファイルに書き出して、`crane_x7_with_table.launch.py` の `world` 引数に渡す）。
+`court.yaml`（コート）と `camera_extrinsics.yaml`（カメラの位置）から作るので、設定を変えても Gazebo の中と食い違いません。
 
-予定している中身:
+中身:
 
-- 台とミニボッチャのコート（`boccia_bringup/config/court.yaml` と同じ寸法）
-- ジャックボールと赤・青のボール（摩擦・転がり抵抗を設定した球）
-- コート上方の固定カメラ（RGB-D センサー。`camera_extrinsics.yaml` と同じ位置）
-- カメラの画像は `ros_gz_bridge` で RealSense と同じトピック名（`/camera/color/image_raw` など）に流す
+- `crane_x7_gazebo` の `table.sdf` と同じ台・地面・太陽（木のブロックは無い）
+- コート（台の上に貼った緑の薄い板。見た目だけで、当たり判定は無い）
+- `camera:=true` のとき: 固定カメラ（RGB-D、640x480、D435 のカラーと同じ画角）と、カメラを動かすための Sensors system
+- ボールはワールドに入れず、`gazebo_ball_spawner` が後から置く（置き直しができるように）
 
-CRANE-X7 本体は `crane_x7_gazebo` の仕組み（`crane_x7_with_table.launch.py`）を参考に、このワールドに出す。
+カメラの画像は `ros_gz_bridge` で RealSense と同じトピック名（`/camera/color/image_raw` など）に流します。
+深度画像は Gazebo では 32FC1（m）、RealSense では 16UC1（mm）で、`ball_detector` はどちらも読めます。

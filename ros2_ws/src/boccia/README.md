@@ -38,7 +38,7 @@ CRANE-X7 に卓上のミニボッチャをプレイさせるための ROS 2 パ�
 | `boccia_perception` | Python | ボール検出 | `ball_detector_node.py`, `detection.py`（ROS に依存しない画像処理）, `config/ball_detector.yaml` |
 | `boccia_manipulation` | Python | アーム動作（MoveIt） | `move_ball_server.py`, `config/move_ball.yaml`, `config/moveit_py.yaml` |
 | `boccia_game` | Python | 試合の進行と得点計算 | `game_manager_node.py`, `scorer_node.py` |
-| `boccia_sim` | Python | 実機なしで試すためのダミーデータ | `fake_ball_publisher.py`（L0）, `synthetic_camera_node.py`（L1）, `config/scenario_default.yaml`, `worlds/`（L2） |
+| `boccia_sim` | Python | 実機なしで試すためのダミーデータ | `fake_ball_publisher.py`（L0）, `synthetic_camera_node.py`（L1）, `config/scenario_default.yaml`, `world.py`（L2） |
 | `boccia_bringup` | Python | 起動ファイルと共通設定 | `launch/*.launch.py`, `config/court.yaml`, `config/camera_extrinsics.yaml` |
 
 担当を分けるときの目安: 認識（perception）、アーム（manipulation）、試合・学習（game と `mujoco/`）、ハード・シミュレーション（sim、コートやボールの製作、カメラの取り付け）。
@@ -99,7 +99,7 @@ ros2 launch crane_x7_examples demo.launch.py port_name:=/dev/ttyUSB0     # 実�
 |---|---|---|---|
 | **L0** | `ros2 launch boccia_bringup dummy_l0.launch.py` | 検出結果そのもの（シナリオのボール位置をそのまま出す） | 試合進行とアーム動作 |
 | **L1** | `ros2 launch boccia_bringup dummy_l1.launch.py` | カメラ画像（シナリオの位置にボールがある画像と深度を合成） | 検出・座標変換も含めた全体。正解が分かるので検出の誤差も測れる |
-| L2 | `ros2 launch boccia_bringup gazebo.launch.py`（カメラは未作成） | 物理シミュレーション（コート・ボール・カメラ） | つかむ・転がるところまで含めた全体 |
+| L2 | `ros2 launch boccia_bringup gazebo.launch.py camera:=true` | 物理シミュレーション（コート・ボール・カメラ） | つかむ・転がるところまで含めた全体 |
 | 実機 | `ros2 launch boccia_bringup real.launch.py` | なし | 本番 |
 
 検出だけを試したいときは `with_arm:=false` を付けるとアーム動作のノードを起動しません。
@@ -126,12 +126,18 @@ ros2 service call /boccia/reset std_srvs/srv/Trigger   # 「どのボールを�
 
 ### Gazebo で試す（ボール選び → アーム動作 → 得点）
 
-`crane_x7_gazebo` の台のワールドにシナリオのボールを置き、試合進行・得点計算・アーム動作まで起動します（L2 の一部）。
-カメラはまだ無いので、`gazebo_ball_publisher` が Gazebo の中のボールの本当の位置を `/boccia/balls` に出します（動かしたあとの位置もそのまま反映されるので、得点は実際の結果になる）。
+台とコートのワールドにシナリオのボールを置き、試合進行・得点計算・アーム動作まで起動します（L2）。
+ボールの位置の出し方は 2 通りあります。
+
+- **`camera:=false`（初期値）**: `gazebo_ball_publisher` が Gazebo の中のボールの本当の位置を `/boccia/balls` に出す。カメラの描画が無いぶん軽い。
+- **`camera:=true`**: Gazebo の中の固定カメラ（RGB-D）の画像を、RealSense と同じトピック名で流し、`ball_detector` が `/boccia/balls` を出す。実機と同じ流れ。本当の位置は `/boccia/balls_truth` に出るので、検出の誤差が分かる。
+
+ワールドは起動のたびに `court.yaml`（コート）と `camera_extrinsics.yaml`（カメラの位置）から作る（`boccia_sim/world.py`）。設定を変えても Gazebo の中と食い違わない。
 
 ```bash
 # ターミナル1: Gazebo + MoveIt + ボール + 試合進行・得点・アーム (15 秒ほど待ってからボールが出る)
 ros2 launch boccia_bringup gazebo.launch.py
+ros2 launch boccia_bringup gazebo.launch.py camera:=true   # カメラで検出する場合
 
 # ターミナル2: 上の「1 球動かす」と同じ手順で play_once を呼ぶ
 
@@ -211,7 +217,10 @@ ros2 topic echo /boccia/balls
 | 同じ色のボールがくっついている | 0 / 40 | 平均 1.1 mm・最大 1.6 mm |
 | ROS で動かしたとき（L1、10 Hz） | 0 | 平均 1.2 mm・最大 1.9 mm |
 
-合成画像は理想的なので、実物では次のことが効いてくる（未確認）:
+Gazebo のカメラ画像（`gazebo.launch.py camera:=true`、影あり、2026-10-26）: 赤ボールは 1 mm 以内。ジャックは 3〜5 mm（影になった側が白の範囲から外れて、中心が光の来る側にずれる）。
+はじめはロボットの根元の赤い部品を赤ボールと間違えたので、ボールの中心の高さが台の上のボールの高さ（台の面 + 半径）から 3 cm 以上ずれるものは捨てるようにした（`max_height_error`）。手に持って持ち上げたボールも、これで除かれる。
+
+合成画像・Gazebo は理想的なので、実物では次のことが効いてくる（未確認）:
 
 - **照明・影・反射**: 色の範囲（HSV）は実物の画像を見て調整する。白いジャックは、明るい台や反射と区別しにくい。
 - **カメラの位置合わせ**: `camera_extrinsics.yaml` は仮の値。ずれると、その分だけ全部のボールの位置がずれる（下の「カメラの位置合わせ」）。
@@ -337,7 +346,7 @@ Gazebo での結果（2026-10-26）:
 - [x] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1。描画は `render.py`）
 - [x] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する（合成画像で確認済み。実物の画像では未確認。テスト: `colcon test --packages-select boccia_perception`）
 - [x] 狙って投げる: `targeting.py`, `make_throw_table.py`, `aim_test.py`（Gazebo で確認済み。実機では表の作り直しが必要。上記）
-- [ ] `boccia_sim/worlds/`: Gazebo のワールド（L2。ボールの配置とアーム動作は `gazebo.launch.py` でできている。残りはコートと固定カメラ）
+- [x] `boccia_sim/world.py`: Gazebo のワールド（L2。コートと固定カメラ。`gazebo.launch.py camera:=true` で、カメラの画像から検出して投げるところまで確認済み）
 - [x] カメラのキャリブレーション: `calibration.py`, `calibrate_camera_node.py`, `make_marker.py`（合成画像で確認済み。実物では未確認。下記）
 
 ## カメラの位置合わせ（キャリブレーション）

@@ -81,7 +81,7 @@ class GazeboBallSpawner(Node):
             court = yaml.safe_load(f)
 
         for name in self.get_parameter('remove_models').value:
-            if self.remove(name):
+            if name and self.remove(name):   # 空文字は「何も取り除かない」 (launch では空のリストを渡せないため)
                 self.get_logger().info(f'{name} を取り除きました')
 
         base_z = self.get_parameter('base_z_in_gazebo').value

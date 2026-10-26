@@ -162,10 +162,40 @@ index 87433f6..687e2c2 100644
      sync_ = std::make_unique<message_filters::Synchronizer<ExactPolicy>>(
        ExactPolicy(10), color_sub_, depth_sub_, info_sub_);
 diff --git a/crane_x7_gazebo/launch/crane_x7_with_table.launch.py b/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
-index 4796ace..2e7c82b 100644
+index 4796ace..c865447 100644
 --- a/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
 +++ b/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
-@@ -94,18 +94,24 @@ def generate_launch_description():
+@@ -17,10 +17,12 @@ import os
+ from ament_index_python.packages import get_package_share_directory
+ from crane_x7_description.robot_description_loader import RobotDescriptionLoader
+ from launch import LaunchDescription
++from launch.actions import DeclareLaunchArgument
+ from launch.actions import ExecuteProcess
+ from launch.actions import IncludeLaunchDescription
+ from launch.launch_description_sources import PythonLaunchDescriptionSource
+ from launch_ros.actions import Node
++from launch.substitutions import LaunchConfiguration
+ from launch_ros.actions import SetParameter
+ 
+ 
+@@ -32,9 +34,14 @@ def generate_launch_description():
+             get_package_share_directory('crane_x7_description')
+         ),
+     }
+-    world_file = os.path.join(
+-        get_package_share_directory('crane_x7_gazebo'), 'worlds', 'table.sdf'
++    declare_world = DeclareLaunchArgument(
++        'world',
++        default_value=os.path.join(
++            get_package_share_directory('crane_x7_gazebo'), 'worlds', 'table.sdf'
++        ),
++        description='Gazebo world file (must contain a world named "default")',
+     )
++    world_file = LaunchConfiguration('world')
+     gui_config = os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config')
+     # -r オプションで起動時にシミュレーションをスタートしないと、コントローラが起動しない
+     gz_sim = ExecuteProcess(
+@@ -94,18 +101,24 @@ def generate_launch_description():
          arguments=['joint_state_controller'],
      )
  
@@ -192,3 +222,11 @@ index 4796ace..2e7c82b 100644
      )
  
      bridge = Node(
+@@ -119,6 +132,7 @@ def generate_launch_description():
+ 
+     return LaunchDescription(
+         [
++            declare_world,
+             SetParameter(name='use_sim_time', value=True),
+             gz_sim,
+             gz_sim_spawn_entity,
