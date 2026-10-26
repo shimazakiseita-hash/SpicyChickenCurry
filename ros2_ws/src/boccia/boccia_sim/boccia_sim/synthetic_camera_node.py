@@ -7,19 +7,44 @@ RealSense の実機が無くても、ball_detector_node を含めたパイプラ
   /camera/color/image_raw                   (bgr8, 640x480)
   /camera/aligned_depth_to_color/image_raw  (16UC1, 単位 mm)
   /camera/color/camera_info
-フレーム: camera_color_optical_frame (camera_link からの TF もこのノードが出す)
+フレーム: camera_color_optical_frame.
+  camera_link → camera_color_optical_frame の TF は (RealSense の代わりに) このノードが出す.
+  base_link → camera_link は camera_tf.launch.py (camera_extrinsics.yaml) が出す.
 
 パラメータ:
-  scenario:      シナリオファイルのパス
-  court_config:  court.yaml のパス (ボールの直径、コート面の高さ)
+  scenario:      シナリオファイルのパス (ボールの位置)
+  court_config:  court.yaml のパス (ボールの直径、コートの範囲、台の高さ)
   rate:          出力する周期 [Hz]
   width, height, fx, fy, cx, cy: カメラの内部パラメータ (D435 のカラー 640x480 の代表値)
-  depth_noise_std: 深度に加えるノイズの標準偏差 [m]
+  depth_noise_std, color_noise_std: 深度 [m] と色に加えるノイズの標準偏差
+
+アームは描かない (画像にはボールと台・コートだけが写る).
 """
 
+import numpy as np
 import rclpy
+import yaml
+from cv_bridge import CvBridge
+from geometry_msgs.msg import TransformStamped
 from rclpy.node import Node
+from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from tf2_ros import Buffer, StaticTransformBroadcaster, TransformException, TransformListener
+
+from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL_QUAT, Camera, RenderBall, render
+
+OPTICAL_FRAME = 'camera_color_optical_frame'
+
+
+def transform_to_matrix(tf) -> np.ndarray:
+    q, t = tf.transform.rotation, tf.transform.translation
+    x, y, z, w = q.x, q.y, q.z, q.w
+    m = np.eye(4)
+    m[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                 [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                 [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+    m[:3, 3] = [t.x, t.y, t.z]
+    return m
 
 
 class SyntheticCameraNode(Node):
@@ -30,27 +55,82 @@ class SyntheticCameraNode(Node):
             ('scenario', ''), ('court_config', ''), ('rate', 10.0),
             ('width', 640), ('height', 480),
             ('fx', 615.0), ('fy', 615.0), ('cx', 320.0), ('cy', 240.0),
-            ('depth_noise_std', 0.002),
+            ('depth_noise_std', 0.002), ('color_noise_std', 3.0),
         ]:
             self.declare_parameter(name, default)
+        scenario_path = self.get_parameter('scenario').value
+        court_path = self.get_parameter('court_config').value
+        if not scenario_path or not court_path:
+            raise RuntimeError('scenario と court_config パラメータにファイルのパスを指定してください')
+        with open(scenario_path) as f:
+            scenario = yaml.safe_load(f)
+        with open(court_path) as f:
+            court = yaml.safe_load(f)
 
+        diameters = {'jack': court['ball']['jack_diameter'], 'red': court['ball']['diameter'],
+                     'blue': court['ball']['diameter']}
+        self.balls = [RenderBall(b['type'], np.array([b['x'], b['y'], b['z']], float),
+                                 diameters[b['type']] / 2) for b in scenario['balls']]
+        c = court['court']
+        self.surface_z = c['surface_z']
+        self.court_rect = (c['origin']['x'], c['origin']['x'] + c['length'],
+                           c['origin']['y'], c['origin']['y'] + c['width'])
+        g = self.get_parameter
+        self.camera = Camera(g('width').value, g('height').value, g('fx').value, g('fy').value,
+                             g('cx').value, g('cy').value)
+        self.rng = np.random.default_rng()
+        self.bridge = CvBridge()
+
+        # RealSense の代わりに camera_link → optical の TF を出す
+        static = TransformStamped()
+        static.header.frame_id = 'camera_link'
+        static.child_frame_id = OPTICAL_FRAME
+        (static.transform.rotation.x, static.transform.rotation.y,
+         static.transform.rotation.z, static.transform.rotation.w) = CAMERA_LINK_FROM_OPTICAL_QUAT
+        self.static_broadcaster = StaticTransformBroadcaster(self)
+        self.static_broadcaster.sendTransform(static)
+
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
         self.color_pub = self.create_publisher(Image, '/camera/color/image_raw', 10)
         self.depth_pub = self.create_publisher(
             Image, '/camera/aligned_depth_to_color/image_raw', 10)
         self.info_pub = self.create_publisher(CameraInfo, '/camera/color/camera_info', 10)
-        self.create_timer(1.0 / self.get_parameter('rate').value, self.on_timer)
-        self.get_logger().info('合成カメラノードを起動しました (画像生成は未実装)')
+        self.create_timer(1.0 / g('rate').value, self.on_timer)
+        self.get_logger().info(f'合成カメラノードを起動しました (ボール {len(self.balls)} 個)')
+
+    def camera_info(self, stamp):
+        cam = self.camera
+        info = CameraInfo()
+        info.header.stamp = stamp
+        info.header.frame_id = OPTICAL_FRAME
+        info.width, info.height = cam.width, cam.height
+        info.distortion_model = 'plumb_bob'
+        info.d = [0.0] * 5
+        info.k = [cam.fx, 0.0, cam.cx, 0.0, cam.fy, cam.cy, 0.0, 0.0, 1.0]
+        info.r = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        info.p = [cam.fx, 0.0, cam.cx, 0.0, 0.0, cam.fy, cam.cy, 0.0, 0.0, 0.0, 1.0, 0.0]
+        return info
 
     def on_timer(self):
-        # TODO(段階1):
-        #   1. TF で base_link → camera_color_optical_frame を取得
-        #      (camera_link → optical frame の TF は RealSense と同じ値をこのノードが static で出す)
-        #   2. 背景 (コート面) の画像と深度を作る: 各画素の視線とコート面 (z = surface_z) の交点
-        #   3. 各ボールについて、視線と球の交点を計算して色と深度を上書きする
-        #      (簡単にするなら、中心を投影して半径 fx * r / 距離 の円を描くだけでもよい)
-        #   4. 深度にノイズを足し、mm 単位の uint16 にする
-        #   5. 3 つのメッセージに同じ stamp を付けて出す
-        pass
+        try:
+            tf = self.tf_buffer.lookup_transform('base_link', OPTICAL_FRAME, Time())
+        except TransformException as e:
+            self.get_logger().warning(f'カメラの位置 (TF) が分かりません: {e}', throttle_duration_sec=5.0)
+            return
+        color, depth = render(
+            self.camera, transform_to_matrix(tf), self.balls, self.surface_z, self.court_rect,
+            self.get_parameter('depth_noise_std').value, self.get_parameter('color_noise_std').value,
+            self.rng)
+        stamp = self.get_clock().now().to_msg()
+        color_msg = self.bridge.cv2_to_imgmsg(color, 'bgr8')
+        depth_msg = self.bridge.cv2_to_imgmsg(depth, '16UC1')
+        for msg in (color_msg, depth_msg):
+            msg.header.stamp = stamp
+            msg.header.frame_id = OPTICAL_FRAME
+        self.color_pub.publish(color_msg)
+        self.depth_pub.publish(depth_msg)
+        self.info_pub.publish(self.camera_info(stamp))
 
 
 def main():

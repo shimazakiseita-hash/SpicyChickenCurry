@@ -24,7 +24,8 @@ def generate_launch_description():
             os.path.join(bringup, 'launch', 'camera.launch.py'))),
         Node(package='boccia_perception', executable='ball_detector_node', name='ball_detector',
              output='screen',
-             parameters=[os.path.join(perception, 'config', 'ball_detector.yaml')]),
+             parameters=[os.path.join(perception, 'config', 'ball_detector.yaml'),
+                         {'court_config': os.path.join(bringup, 'config', 'court.yaml')}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
             launch_arguments={'with_arm': LaunchConfiguration('with_arm')}.items()),

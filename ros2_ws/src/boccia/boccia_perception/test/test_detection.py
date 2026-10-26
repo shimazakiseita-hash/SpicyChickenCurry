@@ -1,0 +1,89 @@
+"""検出のテスト: 合成画像 (boccia_sim.render) を作り、検出 → 3 次元位置を求め、正解と比べる.
+
+ROS を起動せずに動く. カメラの位置は camera_extrinsics.yaml の仮の値と同じ
+(コートの上方 0.8 m から真下を見下ろす).
+"""
+
+import numpy as np
+import pytest
+from boccia_perception.detection import ball_center, find_blobs, surface_depth
+from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL, Camera, RenderBall, render
+
+CAMERA = Camera(640, 480, 615.0, 615.0, 320.0, 240.0)
+# ball_detector.yaml と同じ色の範囲
+HSV_RANGES = {
+    'jack': [([0, 0, 180], [179, 50, 255])],
+    'red': [([0, 120, 70], [10, 255, 255]), ([170, 120, 70], [179, 255, 255])],
+    'blue': [([100, 120, 50], [130, 255, 255])],
+}
+RADIUS = 0.03
+
+
+def optical_to_base():
+    pitch = 1.5708   # camera_extrinsics.yaml: base_link → camera_link は x 0.35, z 0.80, pitch +90°
+    rot_y = np.array([[np.cos(pitch), 0, np.sin(pitch)], [0, 1, 0], [-np.sin(pitch), 0, np.cos(pitch)]])
+    m = np.eye(4)
+    m[:3, :3] = rot_y @ CAMERA_LINK_FROM_OPTICAL
+    m[:3, 3] = [0.35, 0.0, 0.80]
+    return m
+
+
+def detect(balls, depth_noise=0.0, color_noise=0.0, seed=0):
+    tf = optical_to_base()
+    color, depth = render(CAMERA, tf, balls, court_rect=(0.15, 0.55, -0.25, 0.25),
+                          depth_noise_std=depth_noise, color_noise_std=color_noise,
+                          rng=np.random.default_rng(seed))
+    found = []
+    for blob in find_blobs(color, HSV_RANGES, 5.0, 80.0):
+        d = surface_depth(depth, blob.u, blob.v, blob.radius_px)
+        p = ball_center(blob.u, blob.v, d, RADIUS, CAMERA.fx, CAMERA.fy, CAMERA.cx, CAMERA.cy)
+        found.append((blob.kind, (tf @ np.append(p, 1.0))[:3]))
+    return found
+
+
+def scenario():
+    return [RenderBall('jack', np.array([0.40, 0.05, 0.03]), RADIUS),
+            RenderBall('red', np.array([0.25, -0.12, 0.03]), RADIUS),
+            RenderBall('red', np.array([0.22, 0.00, 0.03]), RADIUS),
+            RenderBall('blue', np.array([0.27, 0.13, 0.03]), RADIUS)]
+
+
+def match_errors(truth, found):
+    """種類が同じで一番近い検出結果との距離 [m] の一覧 (見つからなければ inf)."""
+    errors = []
+    for ball in truth:
+        cands = [np.linalg.norm(p - ball.center) for kind, p in found if kind == ball.kind]
+        errors.append(min(cands) if cands else np.inf)
+    return errors
+
+
+def test_all_balls_found_with_correct_colors():
+    found = detect(scenario())
+    assert sorted(k for k, _ in found) == ['blue', 'jack', 'red', 'red']
+
+
+def test_position_error_is_small_without_noise():
+    errors = match_errors(scenario(), detect(scenario()))
+    assert max(errors) < 0.005   # 5 mm 以内
+
+
+@pytest.mark.parametrize('seed', [0, 1, 2])
+def test_position_error_with_realsense_like_noise(seed):
+    # 深度 2 mm・色 3 のノイズ (synthetic_camera_node の既定値)
+    truth = scenario()
+    errors = match_errors(truth, detect(truth, depth_noise=0.002, color_noise=3.0, seed=seed))
+    assert max(errors) < 0.01    # 1 cm 以内
+
+
+def test_nothing_found_on_empty_court():
+    assert detect([]) == []
+
+
+@pytest.mark.parametrize('gap', [0.0, 0.002])
+def test_touching_balls_of_same_color_are_split(gap):
+    truth = [RenderBall('red', np.array([0.30, 0.00, 0.03]), RADIUS),
+             RenderBall('red', np.array([0.36 + gap, 0.00, 0.03]), RADIUS),
+             RenderBall('red', np.array([0.30, 0.06 + gap, 0.03]), RADIUS)]   # 3 個が L 字にくっつく
+    found = detect(truth, depth_noise=0.002, color_noise=3.0)
+    assert sorted(k for k, _ in found) == ['red', 'red', 'red']
+    assert max(match_errors(truth, found)) < 0.01

@@ -1,11 +1,17 @@
 """ボール検出の中身 (ROS に依存しない関数だけを置く).
 
 ROS ノード (ball_detector_node.py) から呼ばれる. ROS を起動しなくても、
-保存した画像を読み込んでこの関数だけを試せるようにしておくと調整が楽.
+保存した画像や合成画像 (boccia_sim.render) でこの関数だけを試せる.
+
+流れ:
+  1. find_blobs:     色 (HSV) の範囲でボールの候補 (画像上の円) を探す
+  2. surface_depth:  候補の中心付近の深度 [m] を測る (ボールの表面までの距離)
+  3. ball_center:    深度とカメラの内部パラメータから、ボールの中心の 3 次元位置 (カメラ座標系) を出す
 """
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 
@@ -17,35 +23,92 @@ class Blob:
     u: float           # 中心の画素位置 (横)
     v: float           # 中心の画素位置 (縦)
     radius_px: float   # 画像上の半径
-    score: float       # 確からしさ 0〜1
+    score: float       # 円らしさ 0〜1 (領域の面積 / 外接円の面積)
 
 
 def find_blobs(bgr_image: np.ndarray, hsv_ranges: dict, min_radius_px: float,
-               max_radius_px: float) -> list[Blob]:
+               max_radius_px: float, min_score: float = 0.6) -> list[Blob]:
     """色の範囲でボール候補を探す.
 
     hsv_ranges: {'jack': [(low, high)], 'red': [(low, high), (low2, high2)], 'blue': [...]}
-
-    TODO(段階1):
-      1. cv2.cvtColor で HSV に変換
-      2. 種類ごとに cv2.inRange でマスクを作る (赤は 2 つの範囲の OR)
-      3. ノイズ除去 (cv2.morphologyEx の OPEN/CLOSE)
-      4. cv2.findContours → cv2.minEnclosingCircle で中心と半径
-      5. 半径が範囲外のもの、円らしくないもの (面積 / 円の面積 が小さい) を捨てる
+                (赤は色相が 0 付近と 179 付近にまたがるので 2 つの範囲の OR にする)
     """
-    return []
+    hsv = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2HSV)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    blobs = []
+    for kind, ranges in hsv_ranges.items():
+        mask = np.zeros(hsv.shape[:2], np.uint8)
+        for low, high in ranges:
+            mask |= cv2.inRange(hsv, np.array(low, np.uint8), np.array(high, np.uint8))
+        # 小さなノイズを消し (OPEN)、ボールの中の小さな穴を埋める (CLOSE)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            (u, v), radius = cv2.minEnclosingCircle(contour)
+            score = cv2.contourArea(contour) / (np.pi * radius * radius)
+            if score >= min_score and min_radius_px <= radius <= max_radius_px:
+                blobs.append(Blob(kind, float(u), float(v), float(radius), float(min(score, 1.0))))
+            else:
+                # 円らしくない: 同じ色のボールがくっついて 1 つの領域になっているかもしれないので、分けてみる
+                blobs += split_touching(mask, contour, kind, min_radius_px, max_radius_px)
+    return blobs
 
 
-def depth_at(depth_image: np.ndarray, u: float, v: float, radius_px: float,
-             depth_scale: float = 0.001) -> float | None:
-    """ボール中心付近の深度 [m] を返す (取れなければ None).
+def split_touching(mask: np.ndarray, contour, kind: str, min_radius_px: float,
+                   max_radius_px: float) -> list[Blob]:
+    """くっついた円をいくつかの円に分ける (距離変換を使う).
 
-    RealSense の深度画像は 16bit 整数 [mm] なので depth_scale=0.001 を掛ける.
-
-    TODO(段階1):
-      - 中心 1 画素だけだと穴 (0) やノイズに弱いので、半径の半分くらいの範囲の
-        0 以外の値の中央値を使う
-      - 深度はボールの「表面」までの距離なので、中心にするには半径分を足す
-        (pixel_to_point 側でカメラの向きに沿って足す)
+    領域の各画素について「領域の外までの距離」を計算すると、円の中心で一番大きくなり (= 半径)、
+    円が 2 つくっついていれば山が 2 つできる. 半径くらいの高さの山を、それぞれ 1 個のボールとみなす.
     """
-    return None
+    region = np.zeros_like(mask)
+    cv2.drawContours(region, [contour], -1, 255, cv2.FILLED)
+    region &= mask
+    dist = cv2.distanceTransform(region, cv2.DIST_L2, 5)
+    top = float(dist.max())
+    if not min_radius_px <= top <= max_radius_px:
+        return []
+    # 近くで一番高い点 (山の頂上) で、高さが一番高い山の 8 割以上のもの
+    size = max(3, int(top) | 1)
+    local_max = dist == cv2.dilate(dist, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
+    peaks = (local_max & (dist >= 0.8 * top)).astype(np.uint8)
+    count, _, _, centers = cv2.connectedComponentsWithStats(peaks)
+    blobs = []
+    for u, v in centers[1:]:   # 0 番は背景
+        radius = float(dist[int(round(v)), int(round(u))])
+        if min_radius_px <= radius <= max_radius_px:
+            blobs.append(Blob(kind, float(u), float(v), radius, 0.8))   # 分けたものは確からしさを下げる
+    return blobs
+
+
+def surface_depth(depth_image: np.ndarray, u: float, v: float, radius_px: float,
+                  depth_scale: float = 0.001) -> float | None:
+    """ボール中心付近の深度 [m] (カメラからボールの表面までの z 方向の距離). 取れなければ None.
+
+    中心 1 画素だけだと穴 (0) やノイズに弱いので、半径の半分の円の中の、
+    0 以外の値の中央値を使う. RealSense の深度画像は 16bit 整数 [mm] なので depth_scale=0.001.
+    """
+    h, w = depth_image.shape[:2]
+    r = max(1, int(radius_px / 2))
+    u0, v0 = int(round(u)), int(round(v))
+    ys, xs = np.ogrid[max(0, v0 - r):min(h, v0 + r + 1), max(0, u0 - r):min(w, u0 + r + 1)]
+    inside = (xs - u0) ** 2 + (ys - v0) ** 2 <= r * r
+    values = depth_image[max(0, v0 - r):min(h, v0 + r + 1), max(0, u0 - r):min(w, u0 + r + 1)][inside]
+    values = values[values > 0]
+    if values.size == 0:
+        return None
+    return float(np.median(values)) * depth_scale
+
+
+def ball_center(u: float, v: float, depth: float, radius: float,
+                fx: float, fy: float, cx: float, cy: float) -> np.ndarray:
+    """ボールの中心の位置 (カメラの optical 座標系: z 前・x 右・y 下) [m].
+
+    画素 (u, v) を通る視線は、ボールの中心を通る. 深度 depth はその視線上の表面までの z の距離なので、
+    視線に沿って表面まで進み、さらに半径 radius だけ奥へ進んだ点が中心になる.
+    """
+    ray = np.array([(u - cx) / fx, (v - cy) / fy, 1.0])   # z 成分が 1
+    unit = ray / np.linalg.norm(ray)
+    surface_distance = depth / unit[2]                       # 視線に沿った、表面までの距離
+    return unit * (surface_distance + radius)

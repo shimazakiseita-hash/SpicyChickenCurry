@@ -185,6 +185,38 @@ RealSense の実機が届いたら、rosbag2 で録画しておくと、ロボ�
 ros2 bag record /camera/color/image_raw /camera/aligned_depth_to_color/image_raw /camera/color/camera_info /tf_static
 ```
 
+## カメラでボールを見つける（boccia_perception）
+
+固定カメラ（RealSense D435）のカラー画像と深度画像から、ボールの 3 次元位置を出す。
+
+1. **色でボールの候補を探す**（`detection.find_blobs`）: HSV の範囲（`ball_detector.yaml`）でジャック（白）・赤・青の領域を取り出し、円に近い領域をボールとする。
+   - 同じ色のボールがくっついて 1 つの領域になったときは、距離変換（各画素から領域の外までの距離）の山を数えて分ける。
+2. **深度を測る**（`surface_depth`）: ボールの中心付近の深度の中央値（ボールの表面までの距離）。
+3. **中心の位置を出す**（`ball_center`）: 中心の画素を通る視線に沿って、表面からさらに半径（`court.yaml` の直径の半分）だけ奥の点。
+4. **base_link 座標に変換する**: TF（`base_link → camera_link` は `camera_extrinsics.yaml`、その先は RealSense が出す）。
+
+```bash
+# 合成カメラ画像（L1）で、検出だけを動かす
+ros2 launch boccia_bringup dummy_l1.launch.py with_arm:=false
+ros2 topic echo /boccia/balls
+```
+
+合成画像での結果（2026-10-26）:
+
+| 条件 | 見逃し | 正解との誤差 |
+|---|---|---|
+| ボールが離れている（ノイズなし） | 0 | 平均 0.7 mm・最大 0.9 mm |
+| 深度ノイズ 2 mm・色ノイズ 3（RealSense 相当） | 0 | 平均 1.3 mm・最大 1.9 mm |
+| 同じ色のボールがくっついている | 0 / 40 | 平均 1.1 mm・最大 1.6 mm |
+| ROS で動かしたとき（L1、10 Hz） | 0 | 平均 1.2 mm・最大 1.9 mm |
+
+合成画像は理想的なので、実物では次のことが効いてくる（未確認）:
+
+- **照明・影・反射**: 色の範囲（HSV）は実物の画像を見て調整する。白いジャックは、明るい台や反射と区別しにくい。
+- **カメラの位置合わせ**: `camera_extrinsics.yaml` は仮の値。ずれると、その分だけ全部のボールの位置がずれる（下の「カメラの位置合わせ」）。
+- **アームが写る**: 合成画像にはアームを描いていない。アームがボールを隠すと見えなくなるので、検出はアームが home にいるときに使う。
+- **深度の穴**: RealSense の深度は、ボールの縁や反射で 0（測れない）になることがある。中心付近の中央値を使っているので多少の穴には強い。
+
 ## 投げる（段階 2、ThrowBall）
 
 アームを振って空中でボールを離す投げ方（C3）。上投げと下投げの 2 種類がある（ThrowBall の `style`）。
@@ -251,8 +283,8 @@ ros2 run boccia_sim throw_sweep --speeds 1.0 --release-tilts 0.0 --repeats 1 --s
 - [x] `boccia_game/scorer_node.py`: ジャックとの距離を計算する（計算は `scoring.py`。テスト: `colcon test --packages-select boccia_game`）
 - [x] `boccia_game/game_manager_node.py`: 自分のボールを選んで MoveBall を依頼する（選び方は `selection.py`。Gazebo で確認済み）
 - [x] `boccia_manipulation/move_ball_server.py`: MoveIt で「つかむ → 運ぶ → 置く/押す」（Gazebo で確認済み。実機は未確認）
-- [ ] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1）
-- [ ] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する
+- [x] `boccia_sim/synthetic_camera_node.py`: 合成画像を作る（L1。描画は `render.py`）
+- [x] `boccia_perception/detection.py`, `ball_detector_node.py`: 色と深度でボールを検出する（合成画像で確認済み。実物の画像では未確認。テスト: `colcon test --packages-select boccia_perception`）
 - [ ] `boccia_sim/worlds/`: Gazebo のワールド（L2。ボールの配置とアーム動作は `gazebo.launch.py` でできている。残りはコートと固定カメラ）
 - [ ] カメラのキャリブレーション（下記）
 

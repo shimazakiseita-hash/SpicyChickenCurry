@@ -12,13 +12,16 @@
 """
 
 import rclpy
-from boccia_interfaces.msg import BallArray
+import yaml
+from boccia_interfaces.msg import Ball, BallArray
 from cv_bridge import CvBridge
-from image_geometry import PinholeCameraModel
+from geometry_msgs.msg import PointStamped
 from message_filters import ApproximateTimeSynchronizer, Subscriber
 from rclpy.node import Node
+from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
-from tf2_ros import Buffer, TransformListener
+from tf2_geometry_msgs import do_transform_point
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from boccia_perception import detection
 
@@ -38,10 +41,20 @@ class BallDetectorNode(Node):
         self.declare_parameter('max_radius_px', 80.0)
         self.declare_parameter('min_depth', 0.2)
         self.declare_parameter('max_depth', 2.0)
+        # boccia_bringup/config/court.yaml のパス (ボールの直径を読む. launch ファイルから渡す)
+        self.declare_parameter('court_config', '')
+
+        court_config = self.get_parameter('court_config').value
+        if not court_config:
+            raise RuntimeError('court_config パラメータに court.yaml のパスを指定してください')
+        with open(court_config) as f:
+            ball = yaml.safe_load(f)['ball']
+        self.radius = {'jack': ball['jack_diameter'] / 2, 'red': ball['diameter'] / 2,
+                       'blue': ball['diameter'] / 2}
+        self.types = {'jack': Ball.TYPE_JACK, 'red': Ball.TYPE_RED, 'blue': Ball.TYPE_BLUE}
 
         self.target_frame = self.get_parameter('target_frame').value
         self.bridge = CvBridge()
-        self.camera_model = PinholeCameraModel()
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
@@ -53,7 +66,7 @@ class BallDetectorNode(Node):
         ]
         self.sync = ApproximateTimeSynchronizer(subs, queue_size=10, slop=0.05)
         self.sync.registerCallback(self.on_images)
-        self.get_logger().info('ボール検出ノードを起動しました (検出処理は未実装)')
+        self.get_logger().info('ボール検出ノードを起動しました')
 
     def hsv_ranges(self):
         get = self.get_parameter
@@ -61,9 +74,16 @@ class BallDetectorNode(Node):
         return {'jack': [pair('jack')], 'red': [pair('red'), pair('red2')], 'blue': [pair('blue')]}
 
     def on_images(self, color_msg: Image, depth_msg: Image, info_msg: CameraInfo):
-        self.camera_model.fromCameraInfo(info_msg)
         color = self.bridge.imgmsg_to_cv2(color_msg, 'bgr8')
         depth = self.bridge.imgmsg_to_cv2(depth_msg, 'passthrough')
+        fx, fy, cx, cy = info_msg.k[0], info_msg.k[4], info_msg.k[2], info_msg.k[5]
+        # 画像のゆがみ (レンズの歪み) は補正していない. RealSense のカラー画像は歪みがほぼ 0
+
+        try:
+            tf = self.tf_buffer.lookup_transform(self.target_frame, color_msg.header.frame_id, Time())
+        except TransformException as e:
+            self.get_logger().warning(f'カメラの位置 (TF) が分かりません: {e}', throttle_duration_sec=5.0)
+            return
 
         blobs = detection.find_blobs(
             color, self.hsv_ranges(),
@@ -72,14 +92,22 @@ class BallDetectorNode(Node):
         out = BallArray()
         out.header.stamp = color_msg.header.stamp
         out.header.frame_id = self.target_frame
+        min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
         for blob in blobs:
-            # TODO(段階1):
-            #   d = detection.depth_at(depth, blob.u, blob.v, blob.radius_px)
-            #   ray = self.camera_model.projectPixelTo3dRay(self.camera_model.rectifyPoint((u, v)))
-            #   カメラ座標の点 = ray * (d + 半径) / ray[2]   (frame: color_msg.header.frame_id)
-            #   self.tf_buffer.transform(PointStamped, self.target_frame) で base_link に変換
-            #   Ball (type, position, diameter, confidence) を作って out.balls に追加
-            pass
+            d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px)
+            if d is None or not min_depth <= d <= max_depth:
+                continue   # 深度が取れない・範囲外 (測定エラー) は捨てる
+            radius = self.radius[blob.kind]
+            p = detection.ball_center(blob.u, blob.v, d, radius, fx, fy, cx, cy)
+            point = PointStamped()
+            point.header = color_msg.header
+            point.point.x, point.point.y, point.point.z = map(float, p)
+            ball = Ball()
+            ball.type = self.types[blob.kind]
+            ball.position = do_transform_point(point, tf).point
+            ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
+            ball.confidence = blob.score
+            out.balls.append(ball)
         self.balls_pub.publish(out)
 
 

@@ -33,6 +33,7 @@ def generate_launch_description():
         Node(package='boccia_perception', executable='ball_detector_node', name='ball_detector',
              output='screen',
              parameters=[os.path.join(perception, 'config', 'ball_detector.yaml'),
+                         {'court_config': os.path.join(bringup, 'config', 'court.yaml')},
                          {'use_sim_time': use_sim_time}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
