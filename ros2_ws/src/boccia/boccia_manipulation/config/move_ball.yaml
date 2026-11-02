@@ -15,7 +15,8 @@ move_ball_server:
     planning_frame: base_link
 
     # ボールの真上から近づく高さ (開いた指先が keepout_height より上になるようにする)
-    approach_height: 0.15
+    # 実機は手が指令より 3 cm ほど低くなる (重力. 0.15 だと置いたあと指先が立ち入り禁止の箱に重なった)
+    approach_height: 0.19
     # つかむときの、gripper_base_link とボール中心の高さの差 (指の長さ分)
     # グリッパーの本体は gripper_base_link の 42 mm 下まで、閉じた指先は 84 mm 下まである.
     # 直径 75 mm のボールでは、本体に当たらないようにするとボールの中心は 79.5 mm より下になり、
@@ -76,6 +77,23 @@ move_ball_server:
     gripper_velocity_scaling: 0.1
     # 押し出すときの速さ (速いほどボールが遠くまで転がる。段階 2 の「力加減」につながる)
     push_velocity_scaling: 0.1
+
+    # 手首のカメラで見に行く (/boccia/look)
+    #   look_joints: 見る姿勢の 7 関節の角度 [rad] を順に並べる (7 個ずつで 1 か所)
+    #     手を真下に向けたままでは高さ 32 cm までしか届かず、見える範囲が狭いので、手を斜めにして高い
+    #     位置から見下ろす. 順運動学で探した姿勢 (計算): 1 か所目 = コートの 78%、2 か所目 = 置き場の 100%
+    #     肩をプラスにすると肘が後ろへ下がる. 肩 +1.0 では肘が根元の後ろの固定ネジに当たった
+    #     (MoveIt はネジを知らない). 肘の高さ 25 cm 以上、後ろへ 12 cm 以内になる姿勢を選んでいる
+    #     順番: 根元の旋回, 肩, 上腕ねじり, 肘, 前腕ねじり, 手首の曲げ, 手のねじり
+    #   look_bias_x, look_bias_y: カメラで見た位置に足す補正 [m] (実機でつかんで測る)
+    look_joints: [0.0, 0.5, 0.0, -1.5, 0.0, -1.5, -1.5708,
+                  -0.9, 0.5, 0.0, -1.5, 0.0, -1.5, -1.5708]
+    look_settle: 1.0
+    look_duration: 1.0
+    look_same_radius: 0.05
+    look_min_fraction: 0.5
+    look_bias_x: 0.01
+    look_bias_y: 0.0
 
     # 投球 (ThrowBall)
     #   swing_accel:       振りの角加速度 [rad/s^2] (振り始めの加速と、離したあとの減速)

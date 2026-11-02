@@ -6,7 +6,8 @@ ROS を起動せずに動く. カメラの位置は camera_extrinsics.yaml の�
 
 import numpy as np
 import pytest
-from boccia_perception.detection import ball_center, find_blobs, surface_depth
+from boccia_perception.detection import (ball_center, ball_on_plane, expected_radius_px, find_blobs,
+                                         surface_depth)
 from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL, Camera, RenderBall, render
 
 CAMERA = Camera(640, 480, 615.0, 615.0, 320.0, 240.0)
@@ -87,3 +88,23 @@ def test_touching_balls_of_same_color_are_split(gap):
     found = detect(truth, depth_noise=0.002, color_noise=3.0)
     assert sorted(k for k, _ in found) == ['red', 'red', 'red']
     assert max(match_errors(truth, found)) < 0.01
+
+
+def test_ball_on_plane_finds_center_from_tilted_camera():
+    # カメラは (0.2, 0.1, 0.4) で、真下を向いて少し傾いている. ボールの中心を画像に写し、平面との交点で戻す
+    pitch = 0.1
+    down = np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]], float)
+    tilt = np.array([[np.cos(pitch), 0, np.sin(pitch)], [0, 1, 0], [-np.sin(pitch), 0, np.cos(pitch)]])
+    rotation, camera = tilt @ down, np.array([0.2, 0.1, 0.4])
+    ball = np.array([0.27, 0.03, 0.0375])
+    p = rotation.T @ (ball - camera)
+    fx, fy, cx, cy = 610.0, 610.0, 320.0, 240.0
+    u, v = fx * p[0] / p[2] + cx, fy * p[1] / p[2] + cy
+    found = ball_on_plane(u, v, 0.0375, fx, fy, cx, cy, rotation, camera)
+    assert np.linalg.norm(found - ball) < 1e-9
+    assert expected_radius_px(ball, 0.0375, fx, camera) == pytest.approx(
+        fx * 0.0375 / np.linalg.norm(ball - camera))
+
+
+def test_ball_on_plane_looking_up_is_none():
+    assert ball_on_plane(320, 240, 0.0, 610, 610, 320, 240, np.eye(3), np.zeros(3)) is None

@@ -28,6 +28,9 @@ MODE_PUSH は、目標の push_distance 手前にボールを置いたあと (pl
 アクション /boccia/throw_ball (ThrowBall) は投球. aim: true なら、落としたい位置 (target) から
 実測の表 (config/throw_table.yaml) で投げ方を決める (計算は targeting.py).
 
+サービス /boccia/look は、手首のカメラでボールを見に行く. 見る姿勢 (look_joints) を順に回って止まり、
+/boccia/balls の検出結果を集めてまとめ (look.py)、/boccia/seen_balls に出してから home に戻る.
+
 ボールの位置 (goal.ball.position) は planning_frame (base_link) の座標で渡すこと.
 目標 (goal.target) は goal.target_frame の座標 (空なら planning_frame).
 
@@ -45,6 +48,7 @@ import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import MoveBall, ThrowBall
+from boccia_interfaces.msg import Ball, BallArray
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory, ParallelGripperCommand
 from geometry_msgs.msg import Point, PointStamped, PoseStamped
@@ -55,15 +59,18 @@ from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import JointState
+from std_srvs.srv import Trigger
 from shape_msgs.msg import SolidPrimitive
 from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from boccia_manipulation import targeting
+from boccia_manipulation.look import Seen, merge_sightings
 from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, TILT_JOINT, ThrowStyle,
                                             plan_swing, predict_landing, throw_joint_angles)
 
@@ -72,6 +79,14 @@ from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, TILT_JOINT, 
 # base_link で (cos yaw, sin yaw). 既定の -90° は crane_x7_examples_py の pick_and_place と同じ
 DOWNWARD_ROLL_PITCH_DEG = (-180.0, 0.0)
 DEFAULT_YAW_DEG = -90.0
+# look_joints の 7 個の角度の順番 (根元から手先へ)
+LOOK_JOINT_ORDER = ['crane_x7_shoulder_fixed_part_pan_joint',
+                    'crane_x7_shoulder_revolute_part_tilt_joint',
+                    'crane_x7_upper_arm_revolute_part_twist_joint',
+                    'crane_x7_upper_arm_revolute_part_rotate_joint',
+                    'crane_x7_lower_arm_fixed_part_joint',
+                    'crane_x7_lower_arm_revolute_part_joint',
+                    'crane_x7_wrist_joint']
 # 手首の向きを決めるとき、これより遠いボールは気にしない [m]
 YAW_SEARCH_RADIUS = 0.12
 # MoveIt に教えるボールの球を、本物よりこれだけ大きくする [m] (余裕)
@@ -154,6 +169,15 @@ class MoveBallServer(Node):
             ('underhand_open_lead', 0.1),
             # 狙って投げるときの表 (空なら boccia_manipulation/config/throw_table.yaml). 投げるたびに読み直す
             ('throw_table', ''),
+            # 手首のカメラで見に行く: アームの 7 関節の角度 [rad] を順に並べる (7 個ずつで 1 か所)
+            ('look_joints', [0.0, 0.5, 0.0, -1.5, 0.0, -1.5, -1.5708,
+                             -0.9, 0.5, 0.0, -1.5, 0.0, -1.5, -1.5708]),
+            ('look_settle', 1.0),         # 見る姿勢に着いてから、揺れが収まるまで待つ時間 [s]
+            ('look_duration', 1.0),       # 1 か所で検出結果を集める時間 [s]
+            ('look_same_radius', 0.05),   # これより近い検出は同じボールとみなす [m]
+            ('look_min_fraction', 0.5),   # 見つけた姿勢で、これ以上の割合の画像に写っていれば採用する
+            # カメラで見た位置のずれの補正 [m] (実機: つかんで測る)
+            ('look_bias_x', 0.0), ('look_bias_y', 0.0),
             ('arm_controller', '/crane_x7_arm_controller/follow_joint_trajectory'),
             ('gripper_controller', '/crane_x7_gripper_controller/gripper_cmd'),
         ]
@@ -207,6 +231,17 @@ class MoveBallServer(Node):
         self.joint_log_lock = threading.Lock()
         self.create_subscription(JointState, '/joint_states', self.on_joint_states, 50,
                                  callback_group=group)
+        self.look_lock = threading.Lock()
+        self.look_sightings = None        # 見に行っている間だけ、検出結果を入れるリスト
+        self.look_pose_index = 0
+        self.look_frames = {}             # {見る姿勢の番号: 受け取った画像の枚数}
+        self.create_subscription(BallArray, '/boccia/balls', self.on_balls_for_look, 10,
+                                 callback_group=group)
+        # 最後に見た結果を、あとから購読したノードにも渡す
+        self.seen_pub = self.create_publisher(
+            BallArray, '/boccia/seen_balls',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_service(Trigger, '/boccia/look', self.on_look, callback_group=group)
         self.get_logger().info('MoveBall / ThrowBall アクションサーバを起動しました')
 
     # ---- MoveIt の準備 ----
@@ -618,6 +653,72 @@ class MoveBallServer(Node):
         result.message = f'完了 ({"push" if push else "place"}, 目標との誤差は未計測)'
         goal_handle.succeed()
         return result
+
+    # ---- 手首のカメラで見に行く ----
+
+    def on_balls_for_look(self, msg: BallArray):
+        with self.look_lock:
+            if self.look_sightings is None:
+                return
+            i = self.look_pose_index
+            self.look_frames[i] = self.look_frames.get(i, 0) + 1
+            for b in msg.balls:
+                self.look_sightings.append(Seen(b.type, b.position.x, b.position.y, b.position.z, i))
+
+    def on_look(self, request, response):
+        p = self.p
+        joints = p['look_joints']
+        poses = [joints[i:i + 7] for i in range(0, len(joints), 7)]
+        sightings = []
+        with self.look_lock:
+            self.look_frames = {}
+        try:
+            for i, q in enumerate(poses):
+                self.get_logger().info(f'見る姿勢 {i + 1}/{len(poses)}')
+                # MoveIt の関節の順番に頼らず、名前で対応づける
+                angles = dict(zip(LOOK_JOINT_ORDER, q))
+                names = self.moveit.get_robot_model().get_joint_model_group(
+                    p['arm_group']).active_joint_model_names
+                state = RobotState(self.moveit.get_robot_model())
+                state.set_joint_group_positions(p['arm_group'], np.array([angles[n] for n in names]))
+                state.update()
+                self.arm.set_start_state_to_current_state()
+                self.arm.set_goal_state(robot_state=state)
+                self.run_free(f'見る姿勢 {i + 1} への移動')
+                time.sleep(p['look_settle'])
+                with self.look_lock:         # 止まってから撮った画像だけを集める
+                    self.look_pose_index = i
+                    self.look_sightings = sightings
+                time.sleep(p['look_duration'])
+                with self.look_lock:
+                    self.look_sightings = None
+            if p['return_home']:
+                self.move_home()
+        except Exception as e:   # noqa: BLE001
+            with self.look_lock:
+                self.look_sightings = None
+            response.success = False
+            response.message = f'見に行く途中で失敗しました: {e}'
+            self.get_logger().error(response.message)
+            return response
+        with self.look_lock:
+            frames = dict(self.look_frames)
+            self.look_frames = {}
+        balls = merge_sightings(sightings, frames, p['look_same_radius'], p['look_min_fraction'])
+        out = BallArray()
+        out.header.stamp = self.get_clock().now().to_msg()
+        out.header.frame_id = p['planning_frame']
+        for s in balls:
+            ball = Ball(type=s.kind, confidence=1.0)
+            ball.position.x, ball.position.y, ball.position.z = (
+                s.x + p['look_bias_x'], s.y + p['look_bias_y'], s.z)
+            ball.diameter = self.court['ball']['diameter']
+            out.balls.append(ball)
+        self.seen_pub.publish(out)
+        response.success = True
+        response.message = f'{len(poses)} か所を見て、ボールを {len(balls)} 個見つけました (画像 {frames})'
+        self.get_logger().info(response.message)
+        return response
 
     # ---- 投球 ----
 

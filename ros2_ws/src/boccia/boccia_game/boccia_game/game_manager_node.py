@@ -29,6 +29,10 @@
   終わったら、ボッチャの得点 (相手の一番近いボールより内側にある自分のボールの数) をログに出す.
   /boccia/stop_game で途中で止める (投げている途中の 1 球は最後まで投げる).
 
+手首のカメラのとき (use_look: true):
+  投げるとコートが見えなくなるので、1 球ごとにサービス /boccia/look でアームが見に行き、
+  その結果 (/boccia/seen_balls) で次を決める. false なら /boccia/balls をいつでも読める (固定カメラ・Gazebo).
+
 今後は、投球パラメータを学習済みの方策から決めたりする予定.
 """
 
@@ -38,6 +42,7 @@ from boccia_interfaces.action import MoveBall, ThrowBall
 from boccia_interfaces.msg import Ball, BallArray
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Trigger
 
 import math
@@ -61,6 +66,8 @@ class GameManagerNode(Node):
         self.declare_parameter('target_x', 0.35)
         self.declare_parameter('target_y', 0.0)
         self.declare_parameter('mode', 'place')   # place / push / throw
+        # 手首のカメラ: 1 球ごとにアームが見に行く (/boccia/look の結果を使う)
+        self.declare_parameter('use_look', False)
         # mode: throw のときの狙う位置 (jack: ジャックの手前 / param: target_x, target_y)
         self.declare_parameter('throw_target', 'jack')
         # ジャックを狙うとき、ジャックの中心からロボット側へどれだけ手前に落とすか [m] (ボールの直径くらい)
@@ -114,7 +121,14 @@ class GameManagerNode(Node):
                            c['origin']['y'], c['origin']['y'] + c['width'])
         a = self.court['supply_area']
         self.supply_rect = (a['x_min'], a['x_max'], a['y_min'], a['y_max'])
-        self.create_subscription(BallArray, '/boccia/balls', self.on_balls, 10)
+        self.use_look = self.get_parameter('use_look').value
+        if self.use_look:
+            self.create_subscription(
+                BallArray, '/boccia/seen_balls', self.on_balls,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            self.look_client = self.create_client(Trigger, '/boccia/look')
+        else:
+            self.create_subscription(BallArray, '/boccia/balls', self.on_balls, 10)
         self.move_client = ActionClient(self, MoveBall, '/boccia/move_ball')
         self.throw_client = ActionClient(self, ThrowBall, '/boccia/throw_ball')
         self.create_service(Trigger, '/boccia/play_once', self.on_play_once)
@@ -238,7 +252,7 @@ class GameManagerNode(Node):
         response.success = False
         if self.busy or self.game is not None:
             response.message = 'アームが動作中か、試合中です'
-        elif self.latest_balls is None:
+        elif self.latest_balls is None and not self.use_look:
             response.message = 'ボールの検出結果をまだ受け取っていません'
         elif not self.throw_client.server_is_ready():
             response.message = 'ThrowBall アクションサーバ (/boccia/throw_ball) が起動していません'
@@ -269,7 +283,39 @@ class GameManagerNode(Node):
         self.turn_timer = self.create_timer(delay, fire)
 
     def game_turn(self):
-        """試合の 1 球: 狙う位置を決めて投げる. 投げるものが無ければ試合を終える."""
+        """試合の 1 球の始め. 手首のカメラなら、まず見に行く."""
+        if self.game is None:
+            return
+        if not self.use_look:
+            self.game_decide()
+            return
+        if not self.look_client.service_is_ready():
+            self.finish_game('/boccia/look サービスが起動していません')
+            return
+        self.busy = True
+        self.look_client.call_async(Trigger.Request()).add_done_callback(self.on_look_done)
+
+    def on_look_done(self, future):
+        self.busy = False
+        if self.game is None:
+            return
+        result = future.result()
+        if not result.success:
+            self.finish_game(result.message)
+            return
+        self.get_logger().info(result.message)
+        self.schedule_seen()
+
+    def schedule_seen(self):
+        """見た結果のトピックが届くのを少し待ってから、狙う位置を決める."""
+        def fire():
+            self.seen_timer.cancel()
+            self.destroy_timer(self.seen_timer)
+            self.game_decide()
+        self.seen_timer = self.create_timer(0.3, fire)
+
+    def game_decide(self):
+        """狙う位置を決めて投げる. 投げるものが無ければ試合を終える."""
         if self.game is None:
             return
         balls = list(self.latest_balls.balls)
@@ -309,7 +355,7 @@ class GameManagerNode(Node):
             self.turn_timer = None
         turns = self.game['turn'] if self.game else 0
         self.game = None
-        balls = list(self.latest_balls.balls)
+        balls = list(self.latest_balls.balls) if self.latest_balls else []
         jack = find_jack(balls)
         lines = [f'試合終了: {reason} ({turns} 球投げた)']
         if jack is not None:

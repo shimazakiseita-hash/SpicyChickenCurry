@@ -148,9 +148,33 @@ ros2 action send_goal /boccia/throw_ball boccia_interfaces/action/ThrowBall \
 
 Gazebo では、同じ条件でも 3 回に 1 回くらい 4〜5 cm 手前に落ちました。実機でも起きるかを見てください。
 
+**下投げは肘の負荷が大きいです。** 0.8 rad/s を何回か投げたあと、肘のモーターが過負荷エラーで止まりました（温度は 44°C）。これ以上強く振らないでください。遠くへは、肘をほとんど動かさない上投げを使います（2.0 rad/s で 50 cm 届き、過負荷は出ていません）。
+
 肘（`throw_elbow`）は −0.1 rad にしています。0（まっすぐ）だと可動範囲の上限ちょうどで、1.0 rad/s で肘が勢いで反って上限を超え、コントローラが止まりました。
 
-## 5. カメラを付ける
+## 5. カメラ（手首の RealSense D415）
+
+**実機のカメラは手首に付いた D415 です**（コートの上に固定する前提で作った部分もありますが、本番は手首）。2026-11-02 に、見に行く → 見つける → つかんで運ぶ、まで実機で確かめました。
+
+```bash
+# アーム + 手首の D415 (demo.launch.py の代わり. demo.launch.py の use_d435:=true は D435 しか探さないので D415 が開けない)
+ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
+# 検出・得点・試合進行・アーム動作 (use_look:=true で、試合中は 1 球ごとに見に行く)
+ros2 launch boccia_bringup real.launch.py
+# アームが見る姿勢 (move_ball.yaml の look_joints) を回ってボールを探し、/boccia/seen_balls に出す
+ros2 service call /boccia/look std_srvs/srv/Trigger
+ros2 topic echo --once /boccia/seen_balls
+```
+
+- 手首のカメラは近すぎて深度が測れないことが多いので、ボールの位置は「視線と台の高さの交点」で求める（`ball_detector.yaml` の `position_method: plane`）。
+- 手を真下に向けると高さ 32 cm までしか届かず狭いので、手を斜めにして見下ろす。肩をプラスにすると肘が後ろへ下がり、**肩 +1.0 では肘が根元の後ろの固定ネジに当たった**。今の見る姿勢は肩 +0.5。
+- 見た位置のずれは `look_bias_x`（今は +0.01）。つかんだときに指の中でボールが前後にずれる量から決める。
+- 実機は手が指令より 3 cm ほど低くなる（重力）。そのため `approach_height` を 0.19 にしている。
+- 色の範囲は実物の照明で合わせた（白いボール S 12 / V 194、台 S 28 / V 136）。
+
+以下はカメラをコートの上に固定する場合の手順です（`real.launch.py fixed_camera:=true use_look:=false`）。
+
+## 5'. カメラをコートの上に固定する場合
 
 1. RealSense をコートの上に固定し、[ボッチャの README](../ros2_ws/src/boccia/README.md) の「カメラの位置合わせ」のとおりに `camera_extrinsics.yaml` を求めます。
 2. 全体を起動します（RealSense・ボール検出・得点・試合進行・アーム動作）。段階 2 のアーム動作のサーバは止めてから起動してください。
@@ -206,6 +230,7 @@ ros2 service call /boccia/stop_game std_srvs/srv/Trigger   # 止める (投げ�
 | 「ボールをつかめませんでした」 | `gripper_holding` が実物と合っているか（段階 1）、ボールの位置がずれていないか |
 | 「グリッパーを閉じる の実行に失敗」 | `gripper_close` が止まる角度より 0.1 rad 以上深いと、失敗扱いになる（判定は指の角度で行うので、止まる角度が合っていれば進む） |
 | 「計画に失敗しました」 | アームが変な姿勢で止まっていないか。止まったら、RViz などで home 姿勢に戻す |
+| 何も指令していないのに関節が折れて、`out of bounds` で止まる | モーターの過負荷エラーで力が抜けている。launch を止めてから `python3 docs/tools/dxl_status.py` で確かめる（読むだけで、アームは動かない）。アームを支えて非常停止を押して解除すると、エラーが消える |
 | 「可動範囲を超えます」 | 振る速さを下げるか、離す角度を変える |
 | `Joint position is out of bounds` でアームが動かなくなる | 関節が範囲を超えて、アームのコントローラが止まっている。起動し直す（3 章）。振っているときに肘で起きたら、`throw_elbow` をもっと曲げる（−0.1 で 1.5 rad/s まで動いた） |
 | `Invalid Trajectory: start point deviates` | RViz の **Start State** を `<current>` に選び直してから Plan する |

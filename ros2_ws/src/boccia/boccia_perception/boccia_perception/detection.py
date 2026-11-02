@@ -7,6 +7,10 @@ ROS ノード (ball_detector_node.py) から呼ばれる. ROS を起動しなく
   1. find_blobs:     色 (HSV) の範囲でボールの候補 (画像上の円) を探す
   2. surface_depth:  候補の中心付近の深度 [m] を測る (ボールの表面までの距離)
   3. ball_center:    深度とカメラの内部パラメータから、ボールの中心の 3 次元位置 (カメラ座標系) を出す
+
+手首のカメラのように近くから見ると、深度が測れないことが多い (D415 は 0.3 m より近いと読めない).
+そのときは 2, 3 の代わりに ball_on_plane を使う. ボールは必ず台の上にあるので、視線とボールの中心の
+高さの平面との交点が、ボールの中心になる.
 """
 
 from dataclasses import dataclass
@@ -100,6 +104,25 @@ def surface_depth(depth_image: np.ndarray, u: float, v: float, radius_px: float,
     if values.size == 0:
         return None
     return float(np.median(values)) * depth_scale
+
+
+def ball_on_plane(u: float, v: float, plane_z: float, fx: float, fy: float, cx: float, cy: float,
+                  rotation: np.ndarray, camera_position: np.ndarray) -> np.ndarray | None:
+    """画素 (u, v) を通る視線と、高さ plane_z の水平面の交点 (base_link) [m].
+
+    rotation, camera_position: base_link から見たカメラ (optical) の向き (3×3) と位置.
+    視線が平面に向かっていなければ None.
+    """
+    direction = rotation @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+    if direction[2] >= -1e-6:
+        return None
+    return camera_position + direction * (plane_z - camera_position[2]) / direction[2]
+
+
+def expected_radius_px(ball_position: np.ndarray, radius: float, fx: float,
+                       camera_position: np.ndarray) -> float:
+    """位置 ball_position にある半径 radius のボールが、画像の上で何画素の半径に見えるか."""
+    return float(fx * radius / np.linalg.norm(ball_position - camera_position))
 
 
 def ball_center(u: float, v: float, depth: float, radius: float,
