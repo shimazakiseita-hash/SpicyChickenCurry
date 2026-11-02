@@ -76,6 +76,8 @@ ros2 launch crane_x7_examples demo.launch.py use_mock_components:=true
 ros2 launch boccia_bringup dummy_l0.launch.py
 ```
 
+実機で動かす手順（安全の注意、準備、最初に確かめること）は [docs/real_robot.md](docs/real_robot.md) にあります。
+
 ## トラブルシューティング
 
 ### VS Code のターミナルから起動すると RViz / Gazebo が落ちる

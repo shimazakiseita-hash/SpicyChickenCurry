@@ -1,0 +1,200 @@
+# 実機（CRANE-X7・RealSense）で動かす手順
+
+CRANE-X7 の実機でミニボッチャを動かすための手順です。上から順に進めてください。
+
+> **この手順は、まだ実機で試していません。** Gazebo で確かめた内容をもとに書いたものです。実機で動かしたら、合わなかったところを直してください。
+
+## 動かす前に必ず読む（安全）
+
+- **アームが届く範囲に人が入らない。** 投げるときはアームが速く動きます。腕を伸ばすと根元から 0.7 m ほど届くので、その範囲に顔や手、パソコンを置かないでください。
+- **すぐ電源を切れる人を 1 人決める。** 異常な動きをしたら、電源を切ります。切るとアームは重力で落ちるので、下に手を入れないでください。
+- **ボールが飛ぶ方向に人を立たせない。** 210 g のボールが、落ちて転がったり、手から早く抜けて思わぬ方向へ飛んだりします。
+- **最初は必ず遅い速度で動かす。** 下の「速度を下げる」を先にやります。
+- **指でボールを握ったまま放置しない。** 指のモーターに力がかかり続けます。モーターが熱いときは止めて冷まします。
+
+同じネットワークに別のチームの ROS があると、指令が混ざることがあります。ターミナルごとに、チームで決めた番号を設定してください。
+
+```bash
+export ROS_DOMAIN_ID=42   # 例。他のチームと違う番号にする
+```
+
+## 1. 準備（最初の 1 回だけ）
+
+**USB ポートを使う権限:**
+
+```bash
+sudo usermod -aG dialout $USER
+sudo reboot               # ログアウトだけでは反映されないことがある
+id -nG | grep dialout     # dialout と出れば OK
+```
+
+**USB の遅延の設定:** 200 Hz で制御するのに必要です。
+
+```bash
+sudo cp docs/udev/99-crane-x7-latency.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+# CRANE-X7 の USB を挿し直してから、確かめる
+cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer   # 1 と出れば OK
+```
+
+**ビルド:** リポジトリの [README.md](../README.md) のセットアップが済んでいる前提です。
+
+```bash
+cd ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+```
+
+VS Code（snap 版）のターミナルからだと RViz が起動しないことがあります。普通のターミナルを使ってください。
+
+## 2. 設定を実機に合わせる
+
+書き換えたらビルドし、`move_ball_server` を起動し直してください。起動したときに読むだけなので、`ros2 param set` で変えても効きません。
+
+### 速度を下げる
+
+Gazebo に合わせた値のままなので、`boccia_manipulation/config/move_ball.yaml` を最初は次のようにします。慣れたら少しずつ戻します。
+
+```yaml
+velocity_scaling: 0.1       # もとは 0.3
+acceleration_scaling: 0.1   # もとは 0.3
+swing_accel: 2.0            # もとは 5.0
+```
+
+### 台の高さを確かめる
+
+`court.yaml` の `surface_z` は、`base_link`（ロボットの底面）から見た台の面の高さです。
+
+- ロボットとボールが同じ面の上にあれば `0.0` のままです。
+- ロボットを板などの上に載せているなら、段差の分を測って書きます（ボールの面が低ければマイナス）。
+- ここが数 mm ずれると、指が台に当たったり、ボールを浅くつかんだりします。
+
+### ボールの大きさ
+
+`court.yaml` の `diameter`・`jack_diameter`・`mass` が実物と合っているか確かめます。ジャックボールは赤・青のボールと同じ大きさとしています。
+
+## 3. アームを起動する
+
+```bash
+ros2 launch crane_x7_examples demo.launch.py port_name:=/dev/ttyUSB0
+```
+
+RViz が開き、モデルの姿勢が実物と同じなら成功です。起動するとアームは今の姿勢に力を入れるので、アームが倒れない姿勢にしてから起動してください。
+
+`/dev/ttyUSB0` が無いときは、`ls /dev/ttyUSB*` で確かめます。
+
+## 4. 75 mm のボールを持てるか確かめる（一番大事）
+
+このグリッパーの指は長さ 60 mm しかなく、直径 75 mm のボールの中心より少し上を挟むことになります。210 g を摩擦で支える形なので、**実機で持てるかは分かっていません**。次の 3 段階で確かめてください。どこかで落とすなら、先へ進まずに握り方を見直します（指先に滑り止めを貼る、指先の部品を作る、など）。
+
+### 段階 1: 手で持たせて、指の止まる角度を測る
+
+別のターミナルで、ボールを手で指の間に持ち、グリッパーを閉じます。
+
+```bash
+# 開く
+ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand \
+  "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.9]}}"
+# 閉じる (ボールで止まる。「失敗」と出ても、指が止まっていればよい)
+ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand \
+  "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.54]}}"
+# 指の角度を見る (name の crane_x7_gripper_finger_a_joint と同じ順番の position)
+ros2 topic echo --once /joint_states
+```
+
+測った角度を `move_ball.yaml` に書きます。
+
+- `gripper_holding`: 測った角度（Gazebo では 0.61）
+- `gripper_close`: それより 0.07 rad 深い値（Gazebo では 0.54）
+- `grasp_angle_tolerance`: 0.06 のまま
+
+`gripper_holding` が合っていないと、「ボールをつかめませんでした」と出て止まります。
+
+確かめること: 手を離してもボールが落ちないか。手で軽く引っぱっても抜けないか。
+
+### 段階 2: つかんで運んで置く
+
+ボールを台の上の測った位置に手で置き、別のターミナルでアーム動作だけを起動して試します。
+
+```bash
+# アーム動作のサーバ (カメラは使わない)
+ros2 launch boccia_bringup manipulation.launch.py
+
+# 赤ボール (0.25, 0.0) を (0.35, 0.05) に置く
+ros2 action send_goal /boccia/move_ball boccia_interfaces/action/MoveBall \
+  "{ball: {type: 2, position: {x: 0.25, y: 0.0, z: 0.0375}, diameter: 0.075}, target: {x: 0.35, y: 0.05}, target_frame: base_link, mode: 0}" --feedback
+```
+
+確かめること: 指や本体がボールを押して動かさないか。持ち上げて運ぶ途中で落とさないか。目標からどれだけずれて置けたか。
+
+### 段階 3: 遅い速度で投げる
+
+指定した速さで投げます（`aim` は使わない）。`swing_speed` を **0.5 から始めて**、落とさないことを確かめながら 1.0、1.5 と上げます。
+
+```bash
+ros2 action send_goal /boccia/throw_ball boccia_interfaces/action/ThrowBall \
+  "{ball: {type: 2, position: {x: 0.10, y: -0.30, z: 0.0375}, diameter: 0.075}, style: 0, direction: 0.0, swing_speed: 0.5, release_tilt: 0.0}" --feedback
+```
+
+確かめること: 振りかぶるときや振っている途中でボールが抜けないか（腕が上を向くので、一番落としやすい）。指を開いたところで手から離れるか。落ちる位置が毎回同じか。
+
+Gazebo では、同じ条件でも 3 回に 1 回くらい 4〜5 cm 手前に落ちました。実機でも起きるかを見てください。
+
+## 5. カメラを付ける
+
+1. RealSense をコートの上に固定し、[ボッチャの README](../ros2_ws/src/boccia/README.md) の「カメラの位置合わせ」のとおりに `camera_extrinsics.yaml` を求めます。
+2. 全体を起動します（RealSense・ボール検出・得点・試合進行・アーム動作）。段階 2 のアーム動作のサーバは止めてから起動してください。
+
+   ```bash
+   ros2 launch boccia_bringup real.launch.py
+   ros2 topic echo /boccia/balls
+   ```
+
+3. ボールを測った位置に置き、`/boccia/balls` の位置と比べます。
+4. ボールが見つからないときは、`ball_detector.yaml` の色の範囲（HSV）を実物の照明に合わせます。ジャック（白）は、明るい台や反射と間違えやすいです。
+
+## 6. 狙って投げるための表を作る
+
+`throw_table.yaml` は Gazebo で測った値です。実機では飛び方が違うので、作り直します。
+
+**`throw_sweep` と `aim_test` は Gazebo 専用で、実機では動きません**（Gazebo からボールを置き直し、位置を読むため）。実機用の自動の測定スクリプトはまだ無いので、当面は手で測ります。
+
+1. ボールを置き場 (0.10, −0.30) に置く。
+2. 段階 3 のコマンドで、`swing_speed` と `release_tilt` を変えて投げる（`aim: false`、`direction: 0.0`）。
+3. 止まったボールの位置を `ros2 topic echo /boccia/balls` で読む（カメラが無ければメジャーで測る）。
+4. 同じ条件で 3 回ずつ投げて、次の列の CSV に 1 回 1 行で書く。`landing_x, landing_y` は測れないので、`final_x, final_y` と同じ値を入れる。
+
+   ```csv
+   style,release_tilt,speed,lead,success,landing_x,landing_y,final_x,final_y,direction
+   overhand,0.0,1.0,0.0,True,0.281,-0.012,0.281,-0.012,0.0
+   ```
+
+5. 表にする。
+
+   ```bash
+   ros2 run boccia_manipulation make_throw_table real.csv \
+     --out src/boccia/boccia_manipulation/config/throw_table.yaml --note "実機 (測った日付)"
+   ```
+
+6. `boccia_game` の `throw_min_reach`・`throw_max_reach` を、表の範囲に合わせる。
+
+## 7. 1 試合を行う
+
+ボールを置き場（`court.yaml` の `supply_area`）に、**x 方向に 10 cm 間隔で**並べます。指は y 方向に開くので、y 方向に並べると隣のボールに当たり、つかむ向きが変わって狙いがずれます。
+
+```bash
+ros2 service call /boccia/play_game std_srvs/srv/Trigger   # 始める
+ros2 service call /boccia/stop_game std_srvs/srv/Trigger   # 止める (投げている 1 球は最後まで投げる)
+```
+
+## 困ったとき
+
+| 症状 | 確かめること |
+|---|---|
+| `/dev/ttyUSB0` が開けない | dialout に入っているか、USB が挿さっているか、ほかのプログラムが使っていないか |
+| 「ボールをつかめませんでした」 | `gripper_holding` が実物と合っているか（段階 1）、ボールの位置がずれていないか |
+| 「グリッパーを閉じる の実行に失敗」 | `gripper_close` が止まる角度より 0.1 rad 以上深いと、失敗扱いになる（判定は指の角度で行うので、止まる角度が合っていれば進む） |
+| 「計画に失敗しました」 | アームが変な姿勢で止まっていないか。止まったら、RViz などで home 姿勢に戻す |
+| 「可動範囲を超えます」 | 振る速さを下げるか、離す角度を変える |
+| 検出が余計に出る | アームの赤い部品を見ていないか（アームを home に戻す）。`max_height_error` で高さの範囲を確かめる |
+| 通信がおかしい | `ROS_DOMAIN_ID` がターミナルでそろっているか。`kill -9` のあとなら `fastdds shm clean` |

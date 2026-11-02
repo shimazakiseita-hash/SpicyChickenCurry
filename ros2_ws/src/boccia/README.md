@@ -93,6 +93,8 @@ ros2 launch crane_x7_examples demo.launch.py use_mock_components:=true   # 仮�
 ros2 launch crane_x7_examples demo.launch.py port_name:=/dev/ttyUSB0     # 実機
 ```
 
+実機で動かすときは、先に [実機の手順](../../../docs/real_robot.md) を読んでください（安全の注意、準備、75 mm のボールを持てるかの確認）。
+
 ### 実機が無いときのダミーデータ（L0 → L1 → L2 の順に作る）
 
 | レベル | 起動 | 何が偽物か | 何を確かめられるか |
@@ -315,7 +317,7 @@ ros2 service call /boccia/play_once std_srvs/srv/Trigger
 ros2 run boccia_sim aim_test --targets 0.22,0.05 0.37,0.0 0.30,0.20 --repeats 2
 ```
 
-**表の作り方**（実機・ボール・`move_ball.yaml` の投げ方の設定を変えたら作り直す）:
+**表の作り方**（ボールや `move_ball.yaml` の投げ方の設定を変えたら作り直す。`throw_sweep` と `aim_test` は Gazebo 専用なので、実機では [実機の手順](../../../docs/real_robot.md) のとおり手で測る）:
 
 ```bash
 # 1. 条件を変えて、各 3 回ずつ投げる (Gazebo で上投げ 54 回 + 下投げ 36 回、合わせて 40 分ほど)
