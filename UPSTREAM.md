@@ -26,9 +26,19 @@
 - Gazebo 用・実機用の launch で、spawner に `--param-file` でコントローラ設定を渡す（Lyrical ではこれが無いとアームとグリッパーのコントローラが起動しない）
 - `crane_x7_with_table.launch.py` に `world` 引数を追加（boccia の、カメラ付きのワールドを使うため。Lyrical とは関係ない追加）
 
+## glibc 2.42 以降（Ubuntu 26.04）向けの変更
+
+`rt_manipulators_cpp_ros2` に次の修正を入れています。差分は [docs/patches/rt_manipulators-glibc-baudrate.patch](docs/patches/rt_manipulators-glibc-baudrate.patch) にあります。
+
+- `hardware_communicator.cpp` の `Communicator::connect`: Dynamixel SDK がポートを開いたあとに、`termios2` で速度を設定し直す。
+  - SDK は `B3000000` などを `c_cflag` のビットとして使うが、glibc 2.42 以降ではこの定数が速度の数字そのものになり、SDK の設定する速度とパリティがでたらめになる。
+  - 症状は、全部のモーターで `There is no status packet!`。FTDI の変換器は前の速度を覚えているので、ほかのプログラムが正しい速度を残していると、たまたま通る。
+  - 公式の Dynamixel SDK（`ros-lyrical-dynamixel-sdk`）が直ったら、この修正は要らなくなる。
+
 ## upstream を更新したいとき
 
 1. 元リポジトリを別の場所に clone し、更新したいコミットを checkout する
 2. このリポジトリの該当ディレクトリを中身ごと置き換える（`.git` はコピーしない）
 3. `crane_x7_ros` の場合は `cd ros2_ws/src/crane_x7_ros && git apply ../../../docs/patches/crane_x7_ros-lyrical.patch` を試し、当たらない部分は手で直す
+   （`rt_manipulators_cpp_ros2` の場合は `docs/patches/rt_manipulators-glibc-baudrate.patch` を同じように当てる）
 4. 上の表のコミットを更新する

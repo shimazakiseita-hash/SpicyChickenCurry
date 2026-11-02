@@ -133,7 +133,7 @@ class MoveBallServer(Node):
             ('push_contact_offset', 0.048),
             ('velocity_scaling', 0.3), ('acceleration_scaling', 0.3),
             ('gripper_velocity_scaling', 0.1), ('push_velocity_scaling', 0.1),
-            ('table_surface_z', 0.0), ('return_home', True),
+            ('table_surface_z', 0.0), ('return_home', True), ('settle_time', 0.5),
             # 失敗したとき、ボールを離して home に戻るか (実機で手を離したくないときは false)
             ('recover_on_error', True),
             ('court_config', ''), ('keepout_height', 0.07),
@@ -143,7 +143,7 @@ class MoveBallServer(Node):
             # 手のひらがボールを後ろから押すようにする. 指が上向きのままだとボールが手のひらに
             # 乗ったまま離れない. さらに 90° 回して (throw_wrist) 指が左右に開くようにする
             # (前後に開くと、前の指がボールの通り道をふさぐ)
-            ('throw_bend', -1.55), ('throw_wrist', 1.5708),
+            ('throw_bend', -1.55), ('throw_wrist', 1.5708), ('throw_elbow', -0.1),
             # 下投げ: 肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす
             # (肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_tilt_ref - 肩))
             ('underhand_tilt_ref', 0.0), ('underhand_elbow_ref', -2.2),
@@ -337,6 +337,9 @@ class MoveBallServer(Node):
                     raise MotionError(f'{what} の経路が他のボールなどに当たるので中止しました')
         if not self.moveit.execute(result.trajectory, controllers=[]):
             raise MotionError(f'{what} の実行に失敗しました')
+        # 実機は動作が終わってもしばらく動いている (目標に追いつく、ボールを離すと軽くなって戻る).
+        # すぐ次を計画すると、開始姿勢がずれて MoveIt に断られる
+        time.sleep(self.p['settle_time'])
 
     def move_hand(self, x, y, z, short, what, params=None):
         self.arm.set_start_state_to_current_state()
@@ -624,7 +627,7 @@ class MoveBallServer(Node):
             return ThrowStyle(bend=p['underhand_bend'], wrist=p['underhand_wrist'],
                               elbow_ref=p['underhand_elbow_ref'], tilt_ref=p['underhand_tilt_ref'],
                               elbow_ratio=p['underhand_elbow_ratio'])
-        return ThrowStyle(bend=p['throw_bend'], wrist=p['throw_wrist'])
+        return ThrowStyle(bend=p['throw_bend'], wrist=p['throw_wrist'], elbow_ref=p['throw_elbow'])
 
     def arm_joints(self, direction, tilt):
         """投げる姿勢の関節角 (今の投げ方 self.style で、肩 = tilt のとき)."""

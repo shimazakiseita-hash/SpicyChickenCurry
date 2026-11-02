@@ -23,7 +23,8 @@ move_ball_server:
     # 0.081 で本体との隙間 1.5 mm
     grasp_height: 0.081
     # 持ち上げる高さ (運ぶとき、ボールの下が keepout_height より上になるようにする)
-    lift_height: 0.10
+    # 実機は 210 g を持つと手が少し下がるので、0.10 だとボールが立ち入り禁止の箱に重なると判定された
+    lift_height: 0.13
 
     # グリッパーの指の角度 [rad] (crane_x7_gripper_finger_a_joint)
     gripper_open: 0.9      # 指先の間が約 100 mm
@@ -31,13 +32,15 @@ move_ball_server:
     # 深すぎると、指がボールで止まったときにコントローラの goal_tolerance (0.1 rad) を超えて
     # 「失敗」と判定される. ボールが手の真下から少しずれていると止まる角度が大きくなる (1 cm で 0.64 rad)
     # ので、その分の余裕をとって 0.54 にしている
-    gripper_close: 0.54
+    # 実機 (2026-11-02): 目標 0.54 → 指 0.555 (力 0.44)、目標 0.47 → 指 0.517 (力 1.14). 柔らかいボールが少しつぶれる.
+    # Gazebo で使うときは gripper_close 0.54 / gripper_holding 0.61 / grasp_angle_tolerance 0.06 に戻す
+    gripper_close: 0.47
     # ボールを握ったときに指が止まる角度 (Gazebo で実測 0.60〜0.65)。
     # 動き出す前の「指が他のボールに当たらないか」の確認と、握れたかどうかの判定に使う
-    gripper_holding: 0.61
+    gripper_holding: 0.52
     # 閉じたあと、指が gripper_holding ± これ以内で止まっていれば「握れた」とする [rad].
     # これより深く閉じていたらボールを取り逃している (gripper_close との差より小さくする)
-    grasp_angle_tolerance: 0.06
+    grasp_angle_tolerance: 0.04
     # 置くとき、手を下ろす高さの調整 [m]。マイナスにすると、ボールを台に少し押し付けてから指を開く.
     # (2 本の指が同時に離れないと、残った指がボールを横に押してしまうので、台との摩擦で押さえる)
     # 90 g のボールを持つと手が指令より数 mm 高い位置で止まるので、少し深めにしている
@@ -55,6 +58,8 @@ move_ball_server:
 
     # 台の上面の高さ [m] (MoveIt に障害物として教える。court.yaml の surface_z と同じ値にする)
     table_surface_z: 0.0
+    # 動作が 1 つ終わるたびに待つ時間 [s] (実機のアームが落ち着くまで)
+    settle_time: 0.5
     # 動作のあと home 姿勢に戻る (固定カメラの視界をあける)
     return_home: true
     # 失敗して途中で止まったとき、ボールを離して home に戻る (実機で手を離したくないときは false)
@@ -65,8 +70,8 @@ move_ball_server:
     keepout_height: 0.085
 
     # 速度・加速度の倍率 (0.0〜1.0)。実機では小さめから始める
-    velocity_scaling: 0.3
-    acceleration_scaling: 0.3
+    velocity_scaling: 0.1
+    acceleration_scaling: 0.1
     # グリッパーだけはゆっくり動かす (速く開くと指がボールを弾いて転がしてしまう)
     gripper_velocity_scaling: 0.1
     # 押し出すときの速さ (速いほどボールが遠くまで転がる。段階 2 の「力加減」につながる)
@@ -78,9 +83,12 @@ move_ball_server:
     #   throw_bend:        手首の曲げ [rad]. 指先を投げる向き (前) に向け、手のひらでボールを後ろから押す
     #                      (指が上向きだと、ボールが手のひらに乗ったまま離れない)
     #   throw_wrist:       手首の回転 [rad]. 指が左右に開く向き (前後に開くと前の指がボールをふさぐ)
-    swing_accel: 5.0
+    swing_accel: 2.0
     swing_start_delay: 0.3
     throw_bend: -1.55
+    #   throw_elbow:       上投げの肘の角度 [rad]. 0 (まっすぐ) は可動範囲の上限ちょうどで、実機で速く振ると
+    #                      肘が勢いで反って上限を超え、コントローラが止まる (速さ 1.0 rad/s で +0.009 rad)
+    throw_elbow: -0.1
     throw_wrist: 1.5708
     # 下投げ (style = UNDERHAND). 肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_tilt_ref - 肩)
     #   肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす (肩 1 rad あたり肘 2 rad)

@@ -1,0 +1,54 @@
+diff --git a/rt_manipulators_lib/src/hardware_communicator.cpp b/rt_manipulators_lib/src/hardware_communicator.cpp
+index 5d98c1a..9c0e532 100644
+--- a/rt_manipulators_lib/src/hardware_communicator.cpp
++++ b/rt_manipulators_lib/src/hardware_communicator.cpp
+@@ -12,6 +12,12 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#include <asm/ioctls.h>
++#include <asm/termbits.h>
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
+ #include <iostream>
+ 
+ #include "hardware_communicator.hpp"
+@@ -34,6 +40,24 @@ Communicator::~Communicator() {
+ 
+ bool Communicator::is_connected() { return is_connected_; }
+ 
++// Dynamixel SDK は B3000000 などを c_cflag のビットとして使う. glibc 2.42 以降ではこの定数が
++// 速度の数字そのもの (3000000) になったので、SDK が設定する速度とパリティがでたらめになる.
++// そこで SDK がポートを開いたあとに、termios2 で速度を数字のまま指定し直す.
++static bool set_serial_port(const std::string & port_name, const int baudrate) {
++  const int fd = open(port_name.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
++  if (fd < 0) {
++    return false;
++  }
++  struct termios2 options {};
++  options.c_cflag = BOTHER | CS8 | CLOCAL | CREAD;
++  options.c_iflag = IGNPAR;
++  options.c_ispeed = baudrate;
++  options.c_ospeed = baudrate;
++  const bool ok = ioctl(fd, TCSETS2, &options) == 0;
++  close(fd);
++  return ok;
++}
++
+ bool Communicator::connect(const int baudrate) {
+   if (!port_handler_->setBaudRate(baudrate)) {
+     std::cerr << "Unable to set baudrate: " << std::to_string(baudrate) << std::endl;
+@@ -43,6 +67,11 @@ bool Communicator::connect(const int baudrate) {
+     std::cerr << "Unable to open port: " << port_handler_->getPortName() << std::endl;
+     return false;
+   }
++  if (!set_serial_port(port_handler_->getPortName(), baudrate)) {
++    std::cerr << "Unable to configure port: " << port_handler_->getPortName() << std::endl;
++    port_handler_->closePort();
++    return false;
++  }
+ 
+   is_connected_ = true;
+   return true;
