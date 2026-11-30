@@ -12,6 +12,7 @@ from ament_index_python.packages import get_package_share_directory
 from crane_x7_description.robot_description_loader import RobotDescriptionLoader
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
@@ -34,6 +35,8 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        # 実機: move_ball_real.yaml で上書きする
+        DeclareLaunchArgument('real', default_value='false'),
         Node(
             package='boccia_manipulation',
             executable='move_ball_server',
@@ -41,5 +44,16 @@ def generate_launch_description():
             parameters=[params, os.path.join(share, 'config', 'move_ball.yaml'),
                         {'court_config': os.path.join(
                             get_package_share_directory('boccia_bringup'), 'config', 'court.yaml')}],
+            condition=UnlessCondition(LaunchConfiguration('real')),
+        ),
+        Node(
+            package='boccia_manipulation',
+            executable='move_ball_server',
+            output='screen',
+            parameters=[params, os.path.join(share, 'config', 'move_ball.yaml'),
+                        os.path.join(share, 'config', 'move_ball_real.yaml'),
+                        {'court_config': os.path.join(
+                            get_package_share_directory('boccia_bringup'), 'config', 'court.yaml')}],
+            condition=IfCondition(LaunchConfiguration('real')),
         ),
     ])

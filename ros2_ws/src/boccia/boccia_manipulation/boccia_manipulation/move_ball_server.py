@@ -167,7 +167,8 @@ class MoveBallServer(Node):
             # 手が減速し始めた瞬間に離れる. そこで減速を release_tilt ちょうどから始め、
             # 指はそれより underhand_open_lead [s] 前に開いておく
             ('underhand_open_lead', 0.1),
-            # 狙って投げるときの表 (空なら boccia_manipulation/config/throw_table.yaml). 投げるたびに読み直す
+            # 狙って投げるときの表 (空なら throw_table.yaml. 相対パスなら boccia_manipulation/config から).
+            # 投げるたびに読み直す
             ('throw_table', ''),
             # 手首のカメラで見に行く: アームの 7 関節の角度 [rad] を順に並べる (7 個ずつで 1 か所)
             ('look_joints', [0.0, 0.5, 0.0, -1.5, 0.0, -1.5, -1.5708,
@@ -798,8 +799,8 @@ class MoveBallServer(Node):
 
     def choose_aim(self, goal, result):
         """aim: true のとき、表から投げ方を決めて result に書く. 決められなければ理由の文字列を返す."""
-        path = self.p['throw_table'] or os.path.join(
-            get_package_share_directory('boccia_manipulation'), 'config', 'throw_table.yaml')
+        config = os.path.join(get_package_share_directory('boccia_manipulation'), 'config')
+        path = os.path.join(config, self.p['throw_table'] or 'throw_table.yaml')   # 相対パスなら config から
         entries = targeting.load_table(path) if os.path.exists(path) else []
         styles = {ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
                   ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',)}.get(goal.style, targeting.STYLES)

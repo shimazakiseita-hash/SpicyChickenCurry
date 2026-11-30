@@ -54,9 +54,9 @@ BALL_SDF = """<sdf version="1.9"><model name="{name}"><link name="link">
 
 class GazeboBallSpawner(Node):
 
-    def __init__(self, **kwargs):
+    def __init__(self, node_name='gazebo_ball_spawner', **kwargs):
         # kwargs (parameter_overrides など) は、ほかのスクリプトから使うとき用
-        super().__init__('gazebo_ball_spawner', **kwargs)
+        super().__init__(node_name, **kwargs)
         for name, default in [
             ('scenario', ''), ('court_config', ''), ('world', 'default'),
             ('base_z_in_gazebo', 1.015), ('remove_models', ['wood_cube_5cm']),
@@ -74,6 +74,23 @@ class GazeboBallSpawner(Node):
     def remove(self, name):
         return self.gz_service('remove', 'gz.msgs.Entity', f'name: "{name}" type: MODEL')
 
+    def place(self, name, kind, x, y, z, court):
+        """名前 name のボール (kind: jack / red / blue) を base_link の (x, y, z) に置く. 同じ名前があれば置き直す."""
+        base_z = self.get_parameter('base_z_in_gazebo').value
+        # 質量はパラメータで指定がなければ court.yaml の値を使う
+        mass = self.get_parameter('mass').value or court['ball']['mass']
+        mu = self.get_parameter('friction').value
+        decay = self.get_parameter('rolling_decay').value
+        r = court['ball']['jack_diameter' if kind == 'jack' else 'diameter'] / 2
+        self.remove(name)
+        sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
+                              rdamp=-decay * 1.4 * mass * r * r,
+                              color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない
+        # 台にめり込まないよう 1 mm 浮かせて置く
+        req = (f"sdf: '{sdf}' name: \"{name}\" pose: {{position: "
+               f"{{x: {x}, y: {y}, z: {z + base_z + 0.001}}}}}")
+        return self.gz_service('create', 'gz.msgs.EntityFactory', req)
+
     def run(self):
         scenario_path = self.get_parameter('scenario').value
         court_path = self.get_parameter('court_config').value
@@ -88,24 +105,10 @@ class GazeboBallSpawner(Node):
             if name and self.remove(name):   # 空文字は「何も取り除かない」 (launch では空のリストを渡せないため)
                 self.get_logger().info(f'{name} を取り除きました')
 
-        base_z = self.get_parameter('base_z_in_gazebo').value
-        # 質量はパラメータで指定がなければ court.yaml の値を使う
-        mass = self.get_parameter('mass').value or court['ball']['mass']
-        mu = self.get_parameter('friction').value
-        decay = self.get_parameter('rolling_decay').value
         for i, ball in enumerate(scenario['balls'], start=1):
             kind = ball['type']
-            diameter = court['ball']['jack_diameter' if kind == 'jack' else 'diameter']
-            r = diameter / 2
             name = f'boccia_ball_{i}_{kind}'
-            self.remove(name)
-            sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
-                                  rdamp=-decay * 1.4 * mass * r * r,
-                                  color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない
-            # 台にめり込まないよう 1 mm 浮かせて置く
-            req = (f"sdf: '{sdf}' name: \"{name}\" pose: {{position: "
-                   f"{{x: {ball['x']}, y: {ball['y']}, z: {ball['z'] + base_z + 0.001}}}}}")
-            ok = self.gz_service('create', 'gz.msgs.EntityFactory', req)
+            ok = self.place(name, kind, ball['x'], ball['y'], ball['z'], court)
             self.get_logger().info(f'{name} を ({ball["x"]}, {ball["y"]}) に置きました' if ok
                                    else f'{name} を置けませんでした')
 

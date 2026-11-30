@@ -24,6 +24,8 @@ setup(
         'console_scripts': [
             'game_manager_node = boccia_game.game_manager_node:main',
             'scorer_node = boccia_game.scorer_node:main',
+            'match_node = boccia_game.match_node:main',
+            'match_gui = boccia_game.match_gui:main',
         ],
     },
 )

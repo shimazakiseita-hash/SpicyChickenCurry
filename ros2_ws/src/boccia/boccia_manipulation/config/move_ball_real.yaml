@@ -1,0 +1,35 @@
+# 実機 (CRANE-X7 + 手首の RealSense D415) で move_ball.yaml を上書きする値。
+# manipulation.launch.py real:=true のとき、move_ball.yaml のあとに読む (ここに書いた値だけが変わる)。
+# 2026-11-02 に実機で確かめて決めた値。理由は docs/real_robot.md も参照。
+
+move_ball_server:
+  ros__parameters:
+    # 実機は手が指令より 3 cm ほど低くなる (重力)。0.15 だと置いたあと指先が立ち入り禁止の箱に重なった
+    approach_height: 0.19
+    # 210 g を持つと手が少し下がるので、0.10 だとボールが立ち入り禁止の箱に重なると判定された
+    lift_height: 0.13
+
+    # 握り方: 目標 0.54 → 指 0.555 (力 0.44)、目標 0.47 → 指 0.517 (力 1.14)。柔らかいボールが少しつぶれる
+    gripper_close: 0.47
+    gripper_holding: 0.52
+    # gripper_holding と gripper_close の差 (0.05) より小さくして、取り逃しを見分ける
+    grasp_angle_tolerance: 0.04
+
+    # 動作が 1 つ終わるたびに待つ時間 [s]。すぐ次を計画すると「開始姿勢がずれている」で断られた
+    settle_time: 0.5
+
+    # 最初は遅く動かす (慣れたら少しずつ上げる)
+    velocity_scaling: 0.1
+    acceleration_scaling: 0.1
+    swing_accel: 2.0
+
+    # 上投げの肘。0 (まっすぐ) は可動範囲の上限ちょうどで、速く振ると肘が勢いで反って上限を超え、
+    # コントローラが止まった (速さ 1.0 rad/s で +0.009 rad)
+    throw_elbow: -0.1
+
+    # カメラで見た位置のずれの補正 [m] (つかんだときのずれから決めた。1 回の試行から)
+    look_bias_x: 0.01
+
+    # 狙いの表。実機で測ったら real_throw_sweep → make_throw_table で作り、ここに書く
+    # (空なら Gazebo で測った throw_table.yaml を使うので、狙いは合わない)
+    throw_table: ''

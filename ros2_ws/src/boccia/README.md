@@ -71,7 +71,8 @@ CRANE-X7 に卓上のミニボッチャをプレイさせるための ROS 2 パ�
 | `boccia_bringup/config/camera_extrinsics.yaml` | 固定カメラの取り付け位置（`calibrate_camera` で求める） | `camera_tf.launch.py` |
 | `boccia_bringup/config/calibration_marker.yaml` | カメラの位置合わせに使う AR マーカーの種類・大きさ・置く位置 | `calibrate_camera`, `make_marker` |
 | `boccia_perception/config/ball_detector.yaml` | 色の範囲（HSV）、トピック名 | ball_detector |
-| `boccia_manipulation/config/move_ball.yaml` | つかむ高さ、グリッパーの開閉角、速度 | move_ball_server |
+| `boccia_manipulation/config/move_ball.yaml` | つかむ高さ、グリッパーの開閉角、速度（Gazebo の値） | move_ball_server |
+| `boccia_manipulation/config/move_ball_real.yaml` | 実機で上書きする値（`real:=true`、`real.launch.py` は自動で付ける） | move_ball_server |
 | `boccia_sim/config/scenario_default.yaml` | ダミーデータのボール配置（正解の位置） | fake_ball_publisher, synthetic_camera |
 
 数値はすべて仮の値です。コートやカメラを実際に作ったら測って書き換えてください。
@@ -338,6 +339,37 @@ Gazebo での結果（2026-10-26、60 mm・90 g のボール。75 mm・210 g は
 - 狙った位置と止まった位置のずれ: **平均 1.6 cm、最大 3.7 cm**（コートのあちこち 6 か所 × 2 回）。最初に落ちた位置で作った表なら、落ちた位置のずれは平均 1.1 cm だが、そのあと転がるので、止まる位置で作る方がよい。
 - ジャックの手前 7 cm を狙って試合進行から投げると、目標から 0.5 cm の位置に止まり、ジャックには当たらなかった。
 - 今の表では、ばらつきの値が小さい上投げばかりが選ばれる。ばらつきは 3 回分から計算しているだけなので、本当に上投げの方がよいかは、回数を増やして確かめる必要がある。
+
+## ロボット vs 人の試合（match_node）と試合のウィンドウ（match_gui）
+
+ボッチャのルールどおりに、ロボット（赤）と人（青）が交互に投げる 1 エンドを進めます（`boccia_game/match_node.py`、ルールの判断は `match.py`）。
+
+1. 人がジャックを置き、ロボットのボールを置き場に x 方向に並べる。
+2. ロボットが先攻（`robot_first`）で 1 球、人が 1 球投げる。
+3. そのあとは、**ジャックに一番近いボールが遠い側**が次を投げる。コートにボールが無い側は一番遠いとみなし、同じ距離なら最後に投げた側がもう一度。
+4. 片方が投げ終わったら、もう片方が残りを全部投げる。
+5. 終わったら、勝った側と得点（相手の一番近いボールより内側にある数）を出す。
+
+ロボットの番では、見に行って（手首のカメラ）、今の作戦（`selection.choose_game_target`）で狙う位置を決めて投げます。人が投げたら、ウィンドウの「人が投げた」ボタン（または `/boccia/human_done`）で知らせます。人の残りの数はこのボタンで数え、ロボットの残りは置き場に見えている数で数えます。
+
+```bash
+# 実機
+ros2 launch boccia_bringup real.launch.py
+ros2 launch boccia_bringup match_gui.launch.py            # 普通のターミナルで (VS Code の snap 版だと開かないことがある)
+
+# Gazebo (図をクリックすると、人の代わりにそこへ青いボールが置かれる)
+ros2 launch boccia_bringup gazebo.launch.py scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_match.yaml
+ros2 launch boccia_bringup match_gui.launch.py use_look:=false use_sim_time:=true
+```
+
+ウィンドウ（`match_gui`）:
+
+- ボタン: 試合開始 / 人が投げた / 見に行く / 試合を止める
+- 状態（「人の番です（残り 2 個）」など）と、両チームのジャックまでの一番近い距離
+- コートを上から見た図: 見えたボール、ロボットが狙う位置（黄色の円）と、落ちてから止まるまでの道筋（矢印）
+- 出来事の記録
+
+Gazebo での結果（2026-11-30、`scenario_match.yaml`、人のボールはスクリプトで置いた）: ルールどおりに 6 球（ロボット 3、人 3）を投げ、人の勝ち 2 点（赤の一番近いボール 9.9 cm、青 7.8 cm）。
 
 ## 1 試合を通して行う（play_game）
 

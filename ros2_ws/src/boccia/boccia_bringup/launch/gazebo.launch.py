@@ -64,7 +64,11 @@ def launch_setup(context):
     core = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
         launch_arguments={'use_sim_time': 'true'}.items())
-    later = [spawner, ball_publisher, core]
+    # 人の代わりにボールを置く (ロボット vs 人の試合を試すとき. match_gui の図をクリック)
+    human = Node(
+        package='boccia_sim', executable='gazebo_human_thrower', output='screen',
+        parameters=[{'court_config': court_config}])
+    later = [spawner, ball_publisher, core, human]
     camera_nodes = []
 
     if use_camera:

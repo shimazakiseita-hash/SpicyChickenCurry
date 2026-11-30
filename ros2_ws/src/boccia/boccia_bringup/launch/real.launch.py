@@ -37,5 +37,6 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
             launch_arguments={'with_arm': LaunchConfiguration('with_arm'),
-                              'use_look': LaunchConfiguration('use_look')}.items()),
+                              'use_look': LaunchConfiguration('use_look'),
+                              'real': 'true'}.items()),
     ])

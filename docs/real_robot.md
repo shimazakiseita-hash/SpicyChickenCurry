@@ -53,7 +53,7 @@ VS Code（snap 版）のターミナルからだと RViz が起動しないこ�
 
 ### 速度を下げる
 
-Gazebo に合わせた値のままなので、`boccia_manipulation/config/move_ball.yaml` を最初は次のようにします。慣れたら少しずつ戻します。
+実機の値は `boccia_manipulation/config/move_ball_real.yaml` にあります（`real.launch.py` が `move_ball.yaml` のあとに読んで上書きする）。今は最初の確認用に、次の遅い値になっています。慣れたら少しずつ上げます。
 
 ```yaml
 velocity_scaling: 0.1       # もとは 0.3
@@ -108,7 +108,7 @@ ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/acti
 ros2 topic echo --once /joint_states
 ```
 
-測った角度を `move_ball.yaml` に書きます。
+測った角度を `move_ball_real.yaml` に書きます。
 
 - `gripper_close`: しっかり握れた閉じる目標（実機では 0.47）
 - `gripper_holding`: そのとき指が止まった角度（実機では 0.52。Gazebo では 0.61）
@@ -191,26 +191,30 @@ ros2 topic echo --once /boccia/seen_balls
 
 `throw_table.yaml` は Gazebo で測った値です。実機では飛び方が違うので、作り直します。
 
-**`throw_sweep` と `aim_test` は Gazebo 専用で、実機では動きません**（Gazebo からボールを置き直し、位置を読むため）。実機用の自動の測定スクリプトはまだ無いので、当面は手で測ります。
+**`throw_sweep` と `aim_test` は Gazebo 専用で、実機では動きません**（Gazebo からボールを置き直し、位置を読むため）。実機では `real_throw_sweep` を使います（**まだ実機で試していません**）。
 
-1. ボールを置き場 (0.10, −0.30) に置く。
-2. 段階 3 のコマンドで、`swing_speed` と `release_tilt` を変えて投げる（`aim: false`、`direction: 0.0`）。
-3. 止まったボールの位置を `ros2 topic echo /boccia/balls` で読む（カメラが無ければメジャーで測る）。
-4. 同じ条件で 3 回ずつ投げて、次の列の CSV に 1 回 1 行で書く。`landing_x, landing_y` は測れないので、`final_x, final_y` と同じ値を入れる。
+```bash
+# 記録は消えないように、リポジトリの中に保存する
+ros2 run boccia_manipulation real_throw_sweep --speeds 1.0 1.5 2.0 --release-tilts 0.0 -0.15 --repeats 2 \
+  --out ~/dev/SpicyChickenCurry/docs/data/real_throw_$(date +%Y%m%d).csv
+```
 
-   ```csv
-   style,release_tilt,speed,lead,success,landing_x,landing_y,final_x,final_y,direction
-   overhand,0.0,1.0,0.0,True,0.281,-0.012,0.281,-0.012,0.0
-   ```
+1 回ごとに次をくり返します。
 
-5. 表にする。
+1. ボールを置き場 (0.10, −0.30) に置き、コートを空にして Enter
+2. ロボットが投げる（向き 0、`aim` は使わない）
+3. 止まるのを待って `/boccia/look` で見に行き、コートの中の自分のボールの位置を記録する（コートの中に 1 個だけのはず）
+4. ボールを拾う
 
-   ```bash
-   ros2 run boccia_manipulation make_throw_table real.csv \
-     --out src/boccia/boccia_manipulation/config/throw_table.yaml --note "実機 (測った日付)"
-   ```
+記録は `throw_sweep` と同じ列の CSV です。最初に落ちた位置は測れないので、止まった位置を入れています。これを表にして、`move_ball_real.yaml` の `throw_table` に書きます。
 
-6. `boccia_game` の `throw_min_reach`・`throw_max_reach` を、表の範囲に合わせる。
+```bash
+ros2 run boccia_manipulation make_throw_table ~/dev/SpicyChickenCurry/docs/data/real_throw_<日付>.csv \
+  --out src/boccia/boccia_manipulation/config/throw_table_real.yaml --note "実機 (日付)"
+# move_ball_real.yaml:  throw_table: throw_table_real.yaml
+```
+
+`boccia_game` の `throw_min_reach`・`throw_max_reach` も、表の範囲に合わせます（`match_node` と `game_manager` のパラメータ）。
 
 ## 7. 1 試合を行う
 
