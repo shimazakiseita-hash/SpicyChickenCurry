@@ -69,11 +69,12 @@ function render() {
     const value = String(phase === "idle" ? "–" : side === leader ? points : 0);
     if (value !== score.textContent) {
       score.textContent = value;
+      score.getAnimations().forEach(animation => animation.cancel());
       if (!motion.matches) {
-        score.getAnimations().forEach(animation => animation.cancel());
-        score.style.animation = "none";
-        void score.offsetWidth;
-        score.style.animation = "score-flip .4s ease-out";
+        score.animate([
+          { transform: "rotateX(-35deg)" },
+          { transform: "none" }
+        ], { duration: 400, easing: "ease-out" });
       }
     }
     byId(side + "-team").classList.toggle("winner", phase === "finished" && side === leader);
@@ -225,6 +226,7 @@ function connect() {
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = ({ x, y }, [x0, x1, y0, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 const humanType = () => config.robot_color === "red" ? 3 : 2;
+const robotBaseRadius = .048;
 
 function ballPosition(ball, now) {
   if (motion.matches) return ball;
@@ -278,16 +280,17 @@ function layoutCourt() {
   ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
   const [cx0, cx1, cy0, cy1] = config.court;
   const [sx0, sx1, sy0, sy1] = config.supply;
-  const x0 = Math.min(cx0, sx0, -0.06);
-  const x1 = Math.max(cx1, sx1, 0.06);
-  const y0 = Math.min(cy0, sy0, -0.06);
-  const y1 = Math.max(cy1, sy1, 0.06);
+  const margin = .03;
+  const x0 = Math.min(cx0, sx0, -robotBaseRadius) - margin;
+  const x1 = Math.max(cx1, sx1, robotBaseRadius) + margin;
+  const y0 = Math.min(cy0, sy0, -robotBaseRadius) - margin;
+  const y1 = Math.max(cy1, sy1, robotBaseRadius) + margin;
   const unit = height / 590.4;
-  const scale = Math.min((height - 90 * unit) / (x1 - x0), (width - 60 * unit) / (y1 - y0));
+  const scale = Math.min(height / (x1 - x0), width / (y1 - y0));
   view = {
     width, height, unit, scale,
     center: (width + (y0 + y1) * scale) / 2,
-    base: (height + (x0 + x1) * scale) / 2 + 8 * unit
+    base: (height + (x0 + x1) * scale) / 2
   };
 }
 
@@ -363,10 +366,9 @@ function drawBall(ball, now, opacity = 1) {
   const center = v - lift;
   ctx.save();
   ctx.globalAlpha = opacity;
-  ctx.beginPath();
-  ctx.ellipse(u, v + r * .72, r * .85, r * .36, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#171c2460";
-  ctx.filter = "blur(" + 3 * unit + "px)";
+  circle(u + r * .15, center + r * .15, r);
+  ctx.fillStyle = "rgba(23, 28, 36, .25)";
+  ctx.filter = "blur(" + r * .15 + "px)";
   ctx.fill();
   ctx.filter = "none";
   circle(u, center, r);
@@ -443,7 +445,7 @@ function drawRobot(aim, now) {
   const { scale, unit } = view;
   const base = project({ x: 0, y: 0 });
   ctx.save();
-  circle(base.u, base.v, .048 * scale);
+  circle(base.u, base.v, robotBaseRadius * scale);
   ctx.fillStyle = "#768590";
   ctx.fill();
   ctx.lineWidth = 2 * unit;
@@ -566,8 +568,14 @@ function showDemo(phase) {
     match_id: 1, phase, robot_left: 1, human_left: 1, robot_throws: 2,
     leader: "robot", points: 1, turn: "robot"
   };
+  const [x0, x1, y0, y1] = config.supply;
+  const supplyBalls = Array.from({ length: sample.robot_left }, (_, i) => ({
+    type: 2,
+    x: (x0 + x1) / 2 + (i - (sample.robot_left - 1) / 2) * .10,
+    y: (y0 + y1) / 2
+  }));
   if (phase === "running") {
-    setBalls(sampleBalls);
+    setBalls([...sampleBalls, ...supplyBalls]);
     Object.assign(sample, {
       waiting_for: "throw", message: "ロボットがジャックの手前を狙っています",
       target: [.264, -.013], target_reason: "ジャックの手前なら、青いボールを避けて近づけます。"
@@ -579,7 +587,8 @@ function showDemo(phase) {
     sample.pause_reason = "一時停止　ボールの位置を確認してください";
     demoTimer = setTimeout(() => showDemo("finished"), 5000);
   } else {
-    setBalls(sampleBalls.map(ball => ball === sampleBalls[2] ? { ...ball, x: .326, y: .103 } : ball));
+    const finalBalls = sampleBalls.map(ball => ball === sampleBalls[2] ? { ...ball, x: .326, y: .103 } : ball);
+    setBalls([...finalBalls, ...supplyBalls]);
     Object.assign(sample, { turn: null, points: 2, message: "試合終了。ロボットが 2 点取りました" });
     demoTimer = setTimeout(() => showDemo("running"), 5000);
   }
