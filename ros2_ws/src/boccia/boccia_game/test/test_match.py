@@ -17,8 +17,8 @@ def ball(type_, x, y):
 JACK = ball(Ball.TYPE_JACK, 0.40, 0.0)
 
 
-def nxt(balls, robot_left=3, human_left=3, first=ROBOT, last=None):
-    return next_thrower(balls, RED, BLUE, COURT, robot_left, human_left, first, last)
+def nxt(balls, robot_left=3, human_left=3, first=ROBOT, last=None, tie_tolerance=0.0):
+    return next_thrower(balls, RED, BLUE, COURT, robot_left, human_left, first, last, tie_tolerance)
 
 
 def test_first_two_throws_alternate():
@@ -43,6 +43,17 @@ def test_side_without_ball_on_court_throws():
 def test_tie_last_thrower_throws_again():
     balls = [JACK, ball(RED, 0.40, 0.05), ball(BLUE, 0.40, -0.05)]   # どちらも 5 cm
     assert nxt(balls, 2, 2, last=HUMAN) == HUMAN
+
+
+def test_tie_tolerance():
+    robot_ball = ball(RED, 0.40, 0.05)
+    balls = [JACK, robot_ball, ball(BLUE, 0.40, -0.06)]
+    assert nxt(balls, 2, 2, last=ROBOT, tie_tolerance=0.015) == ROBOT
+    assert nxt(balls, 2, 2, last=ROBOT) == HUMAN
+
+    balls = [JACK, robot_ball, ball(BLUE, 0.40, -0.07)]
+    assert nxt(balls, 2, 2, last=ROBOT, tie_tolerance=0.015) == HUMAN
+    assert match_result(balls, RED, BLUE, COURT) == (ROBOT, 1)
 
 
 def test_one_side_out_of_balls():

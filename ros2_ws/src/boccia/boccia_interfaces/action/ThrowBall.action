@@ -50,6 +50,8 @@ float64 release_lead
 ---
 bool success
 string message
+# 投球で指を開く指令を出したら true
+bool released
 # 指が実際に開き始めたときの tilt の角度 [rad] (release_tilt とのずれが、離すタイミングのずれ)
 float64 actual_release_tilt
 # 離した瞬間のボールの位置・速度から計算した、落ちる位置の予想 (base_link)

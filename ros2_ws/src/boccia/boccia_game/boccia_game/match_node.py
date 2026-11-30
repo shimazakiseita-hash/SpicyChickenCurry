@@ -12,12 +12,15 @@
   selection.choose_game_target で狙う位置を決めて、ThrowBall (aim: true) で投げる.
   人の番が終わったときも、まず見に行ってから次を決める.
 
-GUI (match_gui) 用に、状態を /boccia/match_status (std_msgs/String)、
+GUI (match_gui) 用に、状態を /boccia/match_state (JSON) と /boccia/match_status (文字列)、
 ロボットが狙う位置を /boccia/match_target (geometry_msgs/PointStamped) に出す.
 
-ロボットの残りのボールの数は、ボール置き場 (supply_area) に見えている数で数える.
+ロボットの残りのボールの数は、robot_balls から数えた投球を引く.
 人の残りのボールの数は human_balls から、/boccia/human_done のたびに 1 個ずつ減らす.
 """
+
+import json
+import math
 
 import rclpy
 import yaml
@@ -31,7 +34,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from boccia_game.match import HUMAN, ROBOT, closest_distance, match_result, next_thrower
-from boccia_game.selection import choose_game_target, find_jack, unplayed_balls
+from boccia_game.selection import choose_game_target, find_jack, inside_rect, unplayed_balls
 
 STYLES = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
           'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
@@ -44,6 +47,8 @@ class MatchNode(Node):
         super().__init__('match')
         for name, default in [
             ('court_config', ''),
+            ('robot_balls', 3),
+            ('tie_tolerance', 0.015),    # 同じ距離として扱う差 [m]
             ('human_balls', 3),          # 人が投げるボールの数
             ('robot_first', True),       # ロボットが先攻
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
@@ -68,7 +73,16 @@ class MatchNode(Node):
         self.human_type = Ball.TYPE_BLUE if red else Ball.TYPE_RED
 
         self.balls = None          # 最後に見たボール (BallArray)
-        self.match = None          # 試合中なら {'human_left', 'last', 'first', 'robot_throws'}
+        self.match = None
+        self.match_id = 0
+        self.phase = 'idle'
+        self.turn = None
+        self.pause_reason = None
+        self.target = None
+        self.target_reason = None
+        self.can_count_throw = False
+        self.goal_pending = False
+        self.throw_goal = None
         self.waiting_for = None    # 'look' / 'throw' / 'human' / 'settle' (何を待っているか)
         self.timer = None
         self.use_look = self.get_parameter('use_look').value
@@ -82,34 +96,72 @@ class MatchNode(Node):
         self.throw_client = ActionClient(self, ThrowBall, '/boccia/throw_ball')
         self.status_pub = self.create_publisher(
             String, '/boccia/match_status', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.state_pub = self.create_publisher(
+            String, '/boccia/match_state', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.target_pub = self.create_publisher(
             PointStamped, '/boccia/match_target', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_service(Trigger, '/boccia/start_match', self.on_start)
         self.create_service(Trigger, '/boccia/human_done', self.on_human_done)
         self.create_service(Trigger, '/boccia/stop_match', self.on_stop)
+        self.create_service(Trigger, '/boccia/match_resume', self.on_resume)
+        self.create_service(Trigger, '/boccia/match_count_throw', self.on_count_throw)
         self.say('試合の準備ができました (/boccia/start_match で始める)')
 
     def on_balls(self, msg: BallArray):
         self.balls = msg
 
+    def publish_state(self):
+        balls = list(self.balls.balls) if self.balls and self.match is not None else []
+        robot_best = closest_distance(balls, self.robot_type, self.court_rect)
+        human_best = closest_distance(balls, self.human_type, self.court_rect)
+        leader, points = match_result(balls, self.robot_type, self.human_type, self.court_rect)
+        match = self.match or {}
+        state = {
+            'match_id': self.match_id,
+            'phase': self.phase,
+            'turn': self.turn,
+            'waiting_for': self.waiting_for,
+            'robot_left': self.robot_left if self.match is not None else 0,
+            'human_left': match.get('human_left', 0),
+            'robot_best': robot_best if math.isfinite(robot_best) else None,
+            'human_best': human_best if math.isfinite(human_best) else None,
+            'leader': leader,
+            'points': points,
+            'message': self.message,
+            'pause_reason': self.pause_reason,
+            'target': self.target,
+            'target_reason': self.target_reason,
+            'robot_throws': match.get('robot_throws', 0),
+        }
+        self.state_pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
+
+    @property
+    def robot_left(self):
+        return self.match['robot_balls'] - self.match['robot_throws']
+
     def say(self, text):
+        self.message = text
         self.get_logger().info(text)
         self.status_pub.publish(String(data=text))
+        self.publish_state()
 
     # ---- サービス ----
 
     def on_start(self, request, response):
         response.success = False
-        if self.match is not None:
+        if self.phase == 'stopping':
+            response.message = '試合を止めています'
+        elif self.phase in ('running', 'paused'):
             response.message = '試合中です (/boccia/stop_match で止める)'
         elif not self.throw_client.server_is_ready():
             response.message = 'ThrowBall アクションサーバ (/boccia/throw_ball) が起動していません'
-        elif self.use_look and not self.look_client.service_is_ready():
-            response.message = '/boccia/look サービスが起動していません'
         else:
             first = ROBOT if self.get_parameter('robot_first').value else HUMAN
             self.match = {'human_left': self.get_parameter('human_balls').value, 'last': None,
-                          'first': first, 'robot_throws': 0}
+                          'first': first, 'robot_throws': 0,
+                          'robot_balls': self.get_parameter('robot_balls').value}
+            self.match_id += 1
+            self.phase = 'running'
             response.success = True
             response.message = f'試合を始めます (先攻: {NAMES[first]})'
             self.say(response.message)
@@ -117,132 +169,285 @@ class MatchNode(Node):
         return response
 
     def on_human_done(self, request, response):
-        response.success = self.match is not None and self.waiting_for == HUMAN
+        response.success = self.phase == 'running' and self.waiting_for == HUMAN
         if not response.success:
             response.message = '今は人の番ではありません'
             return response
         self.match['human_left'] -= 1
         self.match['last'] = HUMAN
+        self.waiting_for = None
+        self.turn = None
         response.message = f'受け付けました (人の残り {self.match["human_left"]} 個)'
         self.say(response.message)
-        self.waiting_for = None
         self.look_then_step()
         return response
 
     def on_stop(self, request, response):
-        response.success = self.match is not None
-        response.message = '試合を止めました' if self.match else '試合中ではありません'
-        if self.match is not None:
-            self.match = None
+        response.success = self.phase in ('running', 'paused', 'stopping')
+        if not response.success:
+            response.message = '試合中ではありません'
+            return response
+        if self.phase != 'stopping':
+            self.clear_timer()
+            self.turn = None
             self.waiting_for = None
-            self.say(response.message)
+            self.pause_reason = None
+            self.can_count_throw = False
+            self.phase = 'stopping'
+            if self.throw_goal is not None or self.goal_pending:
+                self.waiting_for = 'throw'
+                self.say('試合を止めています')
+                if self.throw_goal is not None:
+                    self.cancel_throw()
+            else:
+                self.finish_stop()
+        response.message = self.message
+        return response
+
+    def cancel_throw(self):
+        try:
+            self.throw_goal.cancel_goal_async()
+        except Exception as exc:
+            self.get_logger().warning(f'投球を止める依頼を出せませんでした: {exc}')
+
+    def finish_stop(self):
+        self.phase = 'idle'
+        self.match = None
+        self.waiting_for = None
+        self.target = None
+        self.target_reason = None
+        self.say('試合を止めました')
+
+    def on_resume(self, request, response):
+        return self.resume(response, count_throw=False)
+
+    def on_count_throw(self, request, response):
+        return self.resume(response, count_throw=True)
+
+    def resume(self, response, count_throw):
+        response.success = False
+        if self.phase != 'paused':
+            response.message = '試合は一時停止中ではありません'
+            return response
+        if count_throw and not self.can_count_throw:
+            response.message = '数えられる投球はありません'
+            return response
+        if count_throw:
+            self.count_robot_throw()
+        self.can_count_throw = False
+        self.phase = 'running'
+        self.pause_reason = None
+        self.turn = None
+        self.target = None
+        self.target_reason = None
+        response.success = True
+        response.message = '投球を 1 球数えて再開します' if count_throw else '試合を再開します'
+        self.say(response.message)
+        self.look_then_step()
         return response
 
     # ---- 試合の進行 ----
 
-    def after(self, delay, callback):
-        """delay [s] 後に 1 回だけ callback を呼ぶ."""
-        def fire():
+    def clear_timer(self):
+        if self.timer is not None:
             self.timer.cancel()
             self.destroy_timer(self.timer)
             self.timer = None
+
+    def after(self, delay, callback):
+        """delay [s] 後に 1 回だけ callback を呼ぶ."""
+        if delay <= 0:
             callback()
-        self.timer = self.create_timer(delay, fire)
+            return
+        match_id = self.match_id
+
+        def fire():
+            if match_id != self.match_id or self.phase != 'running' or self.timer is not timer:
+                return
+            self.clear_timer()
+            callback()
+
+        timer = self.create_timer(delay, fire)
+        self.timer = timer
 
     def look_then_step(self):
         """見に行ってから (手首のカメラのとき)、次に投げる側を決める."""
         if not self.use_look:
             self.step()
             return
-        self.waiting_for = 'look'
-        self.look_client.call_async(Trigger.Request()).add_done_callback(self.on_look_done)
-
-    def on_look_done(self, future):
-        if self.match is None:
+        if not self.look_client.service_is_ready():
+            self.pause('見に行くのに失敗しました (/boccia/look サービスが起動していません)')
             return
-        result = future.result()
+        self.waiting_for = 'look'
+        self.publish_state()
+        match_id = self.match_id
+        try:
+            future = self.look_client.call_async(Trigger.Request())
+        except Exception as exc:
+            self.pause(f'見に行くのに失敗しました: {exc}')
+            return
+        future.add_done_callback(lambda done: self.on_look_done(done, match_id))
+
+    def on_look_done(self, future, match_id):
+        if match_id != self.match_id or self.phase != 'running':
+            return
+        try:
+            result = future.result()
+        except Exception as exc:
+            self.pause(f'見に行くのに失敗しました: {exc}')
+            return
         if not result.success:
-            self.finish(f'見に行くのに失敗しました: {result.message}')
+            self.pause(f'見に行くのに失敗しました: {result.message}')
             return
         self.after(0.3, self.step)   # 見た結果のトピックが届くのを少し待つ
 
     def step(self):
         """次に投げる側を決めて、ロボットなら投げる・人なら待つ. 両方投げ終わったら終わる."""
-        if self.match is None:
+        if self.phase != 'running':
             return
         self.waiting_for = None
+        self.turn = None
+        self.target = None
+        self.target_reason = None
         balls = list(self.balls.balls) if self.balls else []
-        if find_jack(balls) is None:
-            self.finish('ジャックボールが見つかりません')
+        jack = find_jack(balls)
+        if jack is None:
+            self.pause('ジャックボールが見つかりません')
             return
-        robot_left = len(unplayed_balls(balls, self.robot_type, self.supply_rect,
-                                        self.get_parameter('pick_max_reach').value))
+        if not inside_rect(jack.position.x, jack.position.y, self.court_rect):
+            self.pause('ジャックがコートの外です。ジャックをコートの中央に戻して再開')
+            return
+        available = unplayed_balls(balls, self.robot_type, self.supply_rect,
+                                   self.get_parameter('pick_max_reach').value)
+        visible_count = sum(b.type == self.robot_type
+                            and inside_rect(b.position.x, b.position.y, self.supply_rect)
+                            for b in balls)
+        robot_left = self.robot_left
+        if visible_count != robot_left:
+            self.get_logger().warning(
+                f'置き場に見えるロボットのボールは {visible_count} 個、台帳の残りは {robot_left} 個です')
         m = self.match
         who = next_thrower(balls, self.robot_type, self.human_type, self.court_rect,
-                           robot_left, m['human_left'], m['first'], m['last'])
+                           robot_left, m['human_left'], m['first'], m['last'],
+                           tie_tolerance=self.get_parameter('tie_tolerance').value)
         robot_d = closest_distance(balls, self.robot_type, self.court_rect)
         human_d = closest_distance(balls, self.human_type, self.court_rect)
         self.get_logger().info(
             f'ジャックまでの一番近い距離: ロボット {robot_d * 100:.1f} cm、人 {human_d * 100:.1f} cm '
             f'(残り ロボット {robot_left}、人 {m["human_left"]})')
+        self.turn = who
         if who is None:
             self.finish('両方とも投げ終わりました')
         elif who == HUMAN:
             self.waiting_for = HUMAN
             self.say(f'人の番です (残り {m["human_left"]} 個). 投げたら /boccia/human_done を呼んでください')
+        elif visible_count == 0:
+            self.pause('ロボットの残りのボールが置き場に見つかりません')
+        elif not available:
+            self.pause('置き場にアームが届くボールがありません')
         else:
-            self.robot_throw(balls)
+            self.robot_throw(balls, available[0], jack, human_d)
 
-    def robot_throw(self, balls):
-        jack = find_jack(balls)
+    def robot_throw(self, balls, ball, jack, human_d):
+        jack_xy = (jack.position.x, jack.position.y)
         target = choose_game_target(
-            (jack.position.x, jack.position.y), balls, self.get_parameter('jack_standoff').value,
+            jack_xy, balls, self.get_parameter('jack_standoff').value,
             self.get_parameter('game_clearance').value, self.court_rect,
             (self.get_parameter('throw_min_reach').value, self.get_parameter('throw_max_reach').value),
             roll=self.get_parameter('throw_roll').value)
-        ball = unplayed_balls(balls, self.robot_type, self.supply_rect,
-                              self.get_parameter('pick_max_reach').value)[0]
         if target is None:
-            self.finish('ジャックのまわりに狙える場所がありません')
+            self.pause('ジャックのまわりに狙える場所がありません')
             return
-        self.match['robot_throws'] += 1
+        self.target = target
+        target_distance = math.dist(target, jack_xy)
+        self.target_reason = f'ジャックから {target_distance * 100:.1f} cm。'
+        if math.isfinite(human_d):
+            if target_distance < human_d:
+                self.target_reason += f'人の一番近い球 ({human_d * 100:.1f} cm) より近くを狙います。'
+            else:
+                self.target_reason += f'人の一番近い球はジャックから {human_d * 100:.1f} cm。'
         point = PointStamped()
         point.header.stamp = self.get_clock().now().to_msg()
         point.header.frame_id = 'base_link'
         point.point.x, point.point.y = target
         self.target_pub.publish(point)
-        self.say(f'ロボットの番です ({self.match["robot_throws"]} 球目). '
-                 f'({target[0]:.3f}, {target[1]:.3f}) を狙って投げます')
         goal = ThrowBall.Goal(aim=True, style=STYLES[self.get_parameter('throw_style').value])
         goal.ball = ball
         goal.obstacles = [b for b in balls if b is not ball]
         goal.target.x, goal.target.y = target
         self.waiting_for = 'throw'
-        self.throw_client.send_goal_async(goal).add_done_callback(self.on_goal_response)
+        self.say(f'ロボットの番です ({self.match["robot_throws"] + 1} 球目). '
+                 f'({target[0]:.3f}, {target[1]:.3f}) を狙って投げます')
+        match_id = self.match_id
+        try:
+            future = self.throw_client.send_goal_async(goal)
+        except Exception as exc:
+            self.pause(f'ThrowBall の依頼を出せませんでした: {exc}')
+            return
+        self.goal_pending = True
+        future.add_done_callback(lambda done: self.on_goal_response(done, match_id))
 
-    def on_goal_response(self, future):
-        handle = future.result()
+    def on_goal_response(self, future, match_id):
+        if match_id != self.match_id or self.phase not in ('running', 'stopping'):
+            return
+        self.goal_pending = False
+        try:
+            handle = future.result()
+        except Exception as exc:
+            self.throw_failed(f'ThrowBall の依頼の返事を受け取れませんでした: {exc}')
+            return
         if not handle.accepted:
-            self.finish('ThrowBall の依頼が断られました')
+            self.throw_failed('ThrowBall の依頼が断られました')
             return
-        handle.get_result_async().add_done_callback(self.on_throw_done)
+        self.throw_goal = handle
+        handle.get_result_async().add_done_callback(lambda done: self.on_throw_done(done, match_id))
+        if self.phase == 'stopping':
+            self.cancel_throw()
 
-    def on_throw_done(self, future):
-        if self.match is None:
+    def on_throw_done(self, future, match_id):
+        if match_id != self.match_id or self.phase not in ('running', 'stopping'):
             return
-        result = future.result().result
+        self.throw_goal = None
+        if self.phase == 'stopping':
+            self.finish_stop()
+            return
+        try:
+            result = future.result().result
+        except Exception as exc:
+            self.pause(f'投球の結果を受け取れませんでした: {exc}')
+            return
         if not result.success:
-            # 投げる前に失敗したなら、ボールは置き場に残っている. 続けると同じ失敗をくり返すので止める
-            self.finish(f'投げられませんでした: {result.message}')
+            # 指を開く前に失敗しても、後片付けでボールを落とすことがある. ボールがどこにあるかは人が見て、
+            # 置き場にあれば「再開」、コートに行っていれば「投げたことにする」を選ぶ
+            where = '指を開いた後' if result.released else '指を開く前'
+            self.pause(f'投げられませんでした ({where}): {result.message}', can_count_throw=True)
             return
-        self.match['last'] = ROBOT
+        self.count_robot_throw()
         self.waiting_for = 'settle'
+        self.publish_state()
         self.after(self.get_parameter('settle_time').value, self.look_then_step)
+
+    def throw_failed(self, reason):
+        if self.phase == 'stopping':
+            self.finish_stop()
+        else:
+            self.pause(reason)
+
+    def count_robot_throw(self):
+        self.match['robot_throws'] += 1
+        self.match['last'] = ROBOT
+
+    def pause(self, reason, can_count_throw=False):
+        self.phase = 'paused'
+        self.waiting_for = None
+        self.pause_reason = reason
+        self.can_count_throw = can_count_throw
+        self.say(reason)
 
     def finish(self, reason):
         balls = list(self.balls.balls) if self.balls else []
         winner, points = match_result(balls, self.robot_type, self.human_type, self.court_rect)
-        self.match = None
+        self.phase = 'finished'
         self.waiting_for = None
         text = f'試合終了 ({reason}). '
         text += f'{NAMES[winner]}の勝ち、{points} 点' if winner else '勝ち負けなし'

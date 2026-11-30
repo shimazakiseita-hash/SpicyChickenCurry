@@ -4,9 +4,10 @@
 
 ボタン:
   試合開始 (/boccia/start_match)、人が投げた (/boccia/human_done)、見に行く (/boccia/look)、
-  試合を止める (/boccia/stop_match)
+  再開 (/boccia/match_resume)、投げたことにする (/boccia/match_count_throw)、
+  試合を中断 (/boccia/stop_match)
 表示:
-  - 試合の状態 (/boccia/match_status)
+  - 試合の状態 (/boccia/match_state、届くまでは /boccia/match_status)
   - コートを上から見た図: コート、ボール置き場、見えたボール (/boccia/seen_balls か /boccia/balls)、
     ロボットが狙う位置 (/boccia/match_target) と、落ちてから止まるまでの道筋 (throw_roll)
   - それぞれのチームの、ジャックまでの一番近い距離
@@ -19,10 +20,11 @@ ROS は別のスレッドで回し、Tk の画面は 0.2 秒ごとに読み直�
 VS Code (snap 版) のターミナルから起動すると GUI が開かないことがあるので、普通のターミナルを使う.
 """
 
+import json
 import math
 import threading
 import tkinter as tk
-from tkinter import scrolledtext
+from tkinter import messagebox, scrolledtext
 
 import rclpy
 import yaml
@@ -43,6 +45,15 @@ NAMES = {Ball.TYPE_JACK: '白', Ball.TYPE_RED: '赤', Ball.TYPE_BLUE: '青'}
 X_RANGE = (-0.05, 0.65)
 Y_RANGE = (-0.50, 0.35)
 SCALE = 800          # 1 m あたりの画素
+TARGET_COLOR = '#ff2bd6'
+BUTTON_PHASES = {
+    'start_match': ('idle', 'finished'),
+    'human_done': ('running',),
+    'look': ('idle', 'finished', 'paused'),
+    'match_resume': ('paused',),
+    'match_count_throw': ('paused',),
+    'stop_match': ('running', 'paused'),
+}
 
 
 class GuiNode(Node):
@@ -61,6 +72,7 @@ class GuiNode(Node):
             self.court = yaml.safe_load(f)
         self.balls = []
         self.status = ''
+        self.match_state = None
         self.target = None
         self.events = []           # 画面に出す出来事 (Tk の側が取り出す)
         self.lock = threading.Lock()
@@ -68,10 +80,11 @@ class GuiNode(Node):
         qos = LATCHED if self.get_parameter('use_look').value else 10
         self.create_subscription(BallArray, topic, self.on_balls, qos)
         self.create_subscription(String, '/boccia/match_status', self.on_status, LATCHED)
+        self.create_subscription(String, '/boccia/match_state', self.on_match_state, LATCHED)
         self.create_subscription(PointStamped, '/boccia/match_target', self.on_target, LATCHED)
         self.place_pub = self.create_publisher(PointStamped, '/boccia/sim_place_ball', 10)
         self.clients_ = {name: self.create_client(Trigger, f'/boccia/{name}')
-                         for name in ('start_match', 'human_done', 'stop_match', 'look')}
+                         for name in BUTTON_PHASES}
 
     def on_balls(self, msg):
         with self.lock:
@@ -85,6 +98,15 @@ class GuiNode(Node):
     def on_target(self, msg):
         with self.lock:
             self.target = (msg.point.x, msg.point.y)
+
+    def on_match_state(self, msg):
+        try:
+            state = json.loads(msg.data)
+        except ValueError:
+            return
+        if isinstance(state, dict) and 'phase' in state:
+            with self.lock:
+                self.match_state = state
 
     def place(self, x, y):
         msg = PointStamped()
@@ -124,27 +146,71 @@ class MatchWindow:
 
         self.root = tk.Tk()
         self.root.title('ミニボッチャ 試合')
-        buttons = tk.Frame(self.root)
-        buttons.pack(fill=tk.X, padx=8, pady=6)
-        for text, name in (('試合開始', 'start_match'), ('人が投げた', 'human_done'),
-                           ('見に行く', 'look'), ('試合を止める', 'stop_match')):
-            tk.Button(buttons, text=text, font=('', 14), width=10,
-                      command=lambda n=name: node.call(n)).pack(side=tk.LEFT, padx=4)
-        self.status = tk.Label(self.root, text='', font=('', 16, 'bold'), anchor='w', wraplength=760)
-        self.status.pack(fill=tk.X, padx=8)
-        self.distances = tk.Label(self.root, text='', font=('', 13), anchor='w')
-        self.distances.pack(fill=tk.X, padx=8)
+        self.root.geometry('1240x680')
+        court_panel = tk.Frame(self.root)
+        court_panel.pack(side=tk.LEFT, anchor='n', padx=8, pady=8)
+        panel = tk.Frame(self.root)
+        panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8), pady=8)
+
+        self.score = tk.Label(panel, font=('', 34, 'bold'))
+        self.turn = tk.Label(panel, font=('', 26, 'bold'))
+        self.remaining = tk.Label(panel, font=('', 21, 'bold'))
+        self.summary = (self.score, self.turn, self.remaining)
+        self.pause = tk.Label(panel, font=('', 16, 'bold'), bg='#a92513',
+                              fg='white', wraplength=512, pady=8)
+        self.reason = tk.Label(panel, font=('', 14), anchor='w',
+                               justify=tk.LEFT, wraplength=512)
+        self.status = tk.Label(panel, font=('', 16, 'bold'), anchor='w',
+                               justify=tk.LEFT, wraplength=512)
+        self.status.pack(fill=tk.X)
+        self.distances = tk.Label(panel, font=('', 13), anchor='w')
+        self.distances.pack(fill=tk.X)
+
+        buttons = tk.Frame(panel)
+        buttons.pack(fill=tk.X, pady=6)
+        self.buttons = {}
+        for i, (label, name) in enumerate((
+            ('試合開始', 'start_match'), ('人が投げた', 'human_done'),
+            ('見に行く', 'look'), ('試合を中断', 'stop_match'),
+            ('再開', 'match_resume'), ('投げたことにする', 'match_count_throw'),
+        )):
+            button = tk.Button(buttons, text=label, font=('', 14),
+                               command=lambda n=name: self.call(n))
+            button.grid(row=i // 2, column=i % 2, sticky='ew', padx=2, pady=2)
+            self.buttons[name] = button
+        buttons.columnconfigure((0, 1), weight=1)
+
         width = int((Y_RANGE[1] - Y_RANGE[0]) * SCALE)
         height = int((X_RANGE[1] - X_RANGE[0]) * SCALE)
-        self.canvas = tk.Canvas(self.root, width=width, height=height, bg='#c8b89a')
-        self.canvas.pack(padx=8, pady=4)
+        self.canvas = tk.Canvas(court_panel, width=width, height=height, bg='#c8b89a')
+        self.canvas.pack()
         if node.get_parameter('sim_place').value:
             self.canvas.bind('<Button-1>', self.on_click)
-            tk.Label(self.root, text='Gazebo: 図をクリックすると、そこに人のボールを置きます',
+            tk.Label(court_panel, text='Gazebo: 図をクリックすると、そこに人のボールを置きます',
                      font=('', 11), fg='#555').pack()
-        self.log = scrolledtext.ScrolledText(self.root, height=6, font=('', 11))
-        self.log.pack(fill=tk.X, padx=8, pady=(0, 8))
-        self.root.after(200, self.refresh)
+        self.log = scrolledtext.ScrolledText(panel, width=1, height=6, font=('', 11))
+        self.log.pack(fill=tk.BOTH, expand=True)
+        self.refresh()
+
+    @staticmethod
+    def can_call(name, state):
+        if state is None:
+            return name not in ('match_resume', 'match_count_throw')
+        return (state['phase'] in BUTTON_PHASES[name]
+                and (name != 'human_done' or state.get('waiting_for') == 'human'))
+
+    def call(self, name):
+        with self.node.lock:
+            if not self.can_call(name, self.node.match_state):
+                return
+        if name == 'stop_match' and not messagebox.askyesno(
+            '試合を中断', '試合を中断しますか？', parent=self.root,
+        ):
+            return
+        with self.node.lock:
+            allowed = self.can_call(name, self.node.match_state)
+        if allowed:
+            self.node.call(name)
 
     def on_click(self, event):
         x = X_RANGE[1] - event.y / SCALE
@@ -169,7 +235,14 @@ class MatchWindow:
     def refresh(self):
         with self.node.lock:
             balls, status, target = list(self.node.balls), self.node.status, self.node.target
+            state = self.node.match_state
             events, self.node.events = self.node.events, []
+        for name, button in self.buttons.items():
+            button.config(state=tk.NORMAL if self.can_call(name, state) else tk.DISABLED)
+        if state is not None:
+            self.show_match_state(state)
+            status = state.get('message', status)
+            target = state.get('target')
         self.status.config(text=status)
         for e in events:
             self.log.insert(tk.END, e + '\n')
@@ -180,6 +253,31 @@ class MatchWindow:
         self.distances.config(text=f'ジャックまで一番近い: ロボット {fmt(robot_d)}   人 {fmt(human_d)}')
         self.draw(balls, target)
         self.root.after(200, self.refresh)
+
+    def show_match_state(self, state):
+        points = '●' * state.get('points', 0)
+        leader = state.get('leader')
+        robot = points if leader == 'robot' else ''
+        human = points if leader == 'human' else ''
+        self.score.config(text=f'ロボット {robot}  —  {human} 人')
+        self.turn.config(text={'robot': 'ロボットの番', 'human': '人の番'}.get(
+            state.get('turn'), ''))
+        robot_left = '●' * state.get('robot_left', 0)
+        human_left = '●' * state.get('human_left', 0)
+        self.remaining.config(text=f'残り  ロボット {robot_left}  人 {human_left}')
+        for label in self.summary:
+            label.pack(fill=tk.X, before=self.status)
+        if state['phase'] == 'paused':
+            self.pause.config(text=state.get('pause_reason') or '一時停止')
+            self.pause.pack(fill=tk.X, before=self.status, pady=4)
+        else:
+            self.pause.pack_forget()
+        reason = state.get('target_reason')
+        if reason:
+            self.reason.config(text=f'狙いの理由  {reason}')
+            self.reason.pack(fill=tk.X, before=self.status, pady=4)
+        else:
+            self.reason.pack_forget()
 
     def draw(self, balls, target):
         cv = self.canvas
@@ -197,9 +295,9 @@ class MatchWindow:
             roll = self.node.get_parameter('throw_roll').value
             lu, lv = self.to_px(x - x / d * roll, y - y / d * roll)
             tu, tv = self.to_px(x, y)
-            cv.create_line(lu, lv, tu, tv, fill='yellow', width=3, arrow=tk.LAST)
-            self.circle(x, y, self.radius, outline='yellow', width=3, dash=(5, 3))
-            cv.create_text(tu + 30, tv, text='狙い', fill='yellow', font=('', 12, 'bold'))
+            cv.create_line(lu, lv, tu, tv, fill=TARGET_COLOR, width=4, arrow=tk.LAST)
+            self.circle(x, y, self.radius, outline=TARGET_COLOR, width=4, dash=(5, 3))
+            cv.create_text(tu + 30, tv, text='狙い', fill=TARGET_COLOR, font=('', 12, 'bold'))
         jack = next((b for b in balls if b.type == Ball.TYPE_JACK), None)
         for b in balls:
             self.circle(b.position.x, b.position.y, self.radius,
@@ -207,7 +305,7 @@ class MatchWindow:
             if jack is not None and b is not jack and inside_rect(b.position.x, b.position.y, self.court_rect):
                 d = math.hypot(b.position.x - jack.position.x, b.position.y - jack.position.y)
                 u, v = self.to_px(b.position.x, b.position.y)
-                cv.create_text(u, v - self.radius * SCALE - 8, text=f'{d * 100:.0f}', font=('', 10))
+                cv.create_text(u, v - self.radius * SCALE - 8, text=f'{d * 100:.0f} cm', font=('', 10))
 
 
 def main():

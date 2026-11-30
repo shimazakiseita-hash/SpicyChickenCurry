@@ -12,9 +12,9 @@ Gazebo と違ってボールを自動で置き直せないので、1 回ごと�
      (コートの中にボールが 1 個だけになるよう、毎回片付けてから次へ)
   4. 人がボールを拾って、次へ
 
-記録 (CSV) は throw_sweep と同じ列にしている. 実機では最初に落ちた位置は測れないので、
-landing_x, landing_y にも止まった位置を入れる. そのまま make_throw_table で狙いの表にできる:
-  ros2 run boccia_manipulation make_throw_table real.csv --out .../throw_table.yaml --note "実機 (日付)"
+記録 (CSV) は失敗した回も含め、結果を status に書く. 実機では最初に台に触れた位置は測れないので、
+landing_x, landing_y は nan にする. 止まった位置から make_throw_table で狙いの表を作れる:
+  ros2 run boccia_manipulation make_throw_table real.csv --out .../throw_table_real.yaml --note "実機 (日付)"
 """
 
 import argparse
@@ -85,7 +85,7 @@ def main():
         writer = csv.writer(f)
         writer.writerow(['speed', 'release_tilt', 'lead', 'repeat', 'success', 'actual_release_tilt',
                          'predicted_x', 'predicted_y', 'landing_x', 'landing_y', 'final_x', 'final_y',
-                         'style', 'direction', 'message'])
+                         'style', 'direction', 'message', 'status'])
         for n, ((speed, tilt), repeat) in enumerate(itertools.product(conditions, range(args.repeats)), 1):
             input(f'\n[{n}/{total}] 速さ {speed} 離す角度 {tilt:+.2f}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
                   'コートを空にして Enter (やめるときは Ctrl+C) ')
@@ -96,8 +96,14 @@ def main():
             result = spin_until(handle.get_result_async(), 180.0) if handle and handle.accepted else None
             res = result.result if result else None
             final = (math.nan, math.nan)
-            message = res.message if res else 'タイムアウト'
-            if res and res.success:
+            if handle is None or (handle.accepted and result is None):
+                status, message = 'timeout', 'タイムアウト'
+            elif not handle.accepted:
+                status, message = 'throw_failed', '投球を断られました'
+            elif not res.success:
+                status, message = 'throw_failed', res.message
+            else:
+                message = res.message
                 time.sleep(args.settle)
                 seen.pop('msg', None)
                 looked = spin_until(look.call_async(Trigger.Request()), 120.0)
@@ -107,22 +113,25 @@ def main():
                 on_court = [b for b in seen['msg'].balls if b.type == team
                             and inside(b.position.x, b.position.y, court)] if 'msg' in seen else []
                 if not (looked and looked.success):
+                    status = 'not_found'
                     message = f'見に行くのに失敗: {looked.message if looked else "タイムアウト"}'
                 elif len(on_court) == 1:
+                    status = 'ok'
                     final = (on_court[0].position.x, on_court[0].position.y)
                 else:
+                    status = 'ambiguous' if on_court else 'not_found'
                     message = f'コートの中に自分のボールが {len(on_court)} 個見えました (1 個のはず)'
-            ok = bool(res and res.success) and not math.isnan(final[0])
+            ok = status == 'ok'
             writer.writerow([speed, tilt, 0.0, repeat, ok, res.actual_release_tilt if res else math.nan,
                              res.predicted_landing.x if res else math.nan,
                              res.predicted_landing.y if res else math.nan,
-                             *final, *final, args.style, 0.0, message])
+                             math.nan, math.nan, *final, args.style, 0.0, message, status])
             f.flush()
             if ok:
                 print(f'  止まった位置 ({final[0]:.3f}, {final[1]:.3f}) 根元から {math.hypot(*final):.3f} m '
                       f'(予想 {res.predicted_landing.x:.3f}, 指が開いた角度 {res.actual_release_tilt:+.3f})')
             else:
-                print(f'  記録できませんでした: {message}')
+                print(f'  位置を測れませんでした: {message}')
     print(f'\n記録: {out}')
     node.destroy_node()
     rclpy.try_shutdown()

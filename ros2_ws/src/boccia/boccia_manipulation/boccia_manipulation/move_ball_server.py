@@ -55,7 +55,7 @@ from geometry_msgs.msg import Point, PointStamped, PoseStamped
 from moveit.core.robot_state import RobotState
 from moveit.planning import MoveItPy, PlanRequestParameters
 from moveit_msgs.msg import AttachedCollisionObject, CollisionObject
-from rclpy.action import ActionClient, ActionServer, CancelResponse
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -216,12 +216,16 @@ class MoveBallServer(Node):
         self.gripper_params.max_acceleration_scaling_factor = self.p['gripper_velocity_scaling']
         self.add_table_to_planning_scene()
 
+        self.motion_lock = threading.Lock()
+        self.active_motion = None
         group = ReentrantCallbackGroup()
         self.server = ActionServer(
             self, MoveBall, '/boccia/move_ball', self.execute,
+            goal_callback=lambda _: self.accept_motion('MoveBall'),
             cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=group)
         self.throw_server = ActionServer(
             self, ThrowBall, '/boccia/throw_ball', self.execute_throw,
+            goal_callback=lambda _: self.accept_motion('ThrowBall'),
             cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=group)
         # 投球の振りは、タイミングを決めるため MoveIt を通さずコントローラに直接送る
         self.arm_client = ActionClient(self, FollowJointTrajectory, self.p['arm_controller'],
@@ -568,7 +572,29 @@ class MoveBallServer(Node):
 
     # ---- アクション ----
 
+    def reserve_motion(self, name):
+        with self.motion_lock:
+            if self.active_motion is not None:
+                return f'アームが動作中です ({self.active_motion})'
+            self.active_motion = name
+            return None
+
+    def accept_motion(self, name):
+        if self.reserve_motion(name) is not None:
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def release_motion(self):
+        with self.motion_lock:
+            self.active_motion = None
+
     def execute(self, goal_handle):
+        try:
+            return self.move_ball(goal_handle)
+        finally:
+            self.release_motion()
+
+    def move_ball(self, goal_handle):
         goal = goal_handle.request
         push = goal.mode == MoveBall.Goal.MODE_PUSH
         ball = goal.ball.position
@@ -667,6 +693,17 @@ class MoveBallServer(Node):
                 self.look_sightings.append(Seen(b.type, b.position.x, b.position.y, b.position.z, i))
 
     def on_look(self, request, response):
+        busy = self.reserve_motion('/boccia/look')
+        if busy is not None:
+            response.success = False
+            response.message = busy
+            return response
+        try:
+            return self.look(response)
+        finally:
+            self.release_motion()
+
+    def look(self, response):
         p = self.p
         joints = p['look_joints']
         poses = [joints[i:i + 7] for i in range(0, len(joints), 7)]
@@ -780,6 +817,14 @@ class MoveBallServer(Node):
         future = self.arm_client.send_goal_async(goal)
         return start, future
 
+    def cancel_late_swing(self, sent):
+        try:
+            handle = sent.result()
+            if handle.accepted:
+                handle.cancel_goal_async()
+        except Exception as e:
+            self.get_logger().error(f'遅れた振りを止められませんでした: {e}')
+
     def open_gripper_now(self):
         goal = ParallelGripperCommand.Goal()
         goal.command.name = [FINGER_JOINT]
@@ -801,7 +846,10 @@ class MoveBallServer(Node):
         """aim: true のとき、表から投げ方を決めて result に書く. 決められなければ理由の文字列を返す."""
         config = os.path.join(get_package_share_directory('boccia_manipulation'), 'config')
         path = os.path.join(config, self.p['throw_table'] or 'throw_table.yaml')   # 相対パスなら config から
-        entries = targeting.load_table(path) if os.path.exists(path) else []
+        try:
+            entries = targeting.load_table(path)
+        except FileNotFoundError:
+            return f'狙うための表 {path} がありません (実機なら real_throw_sweep で測って作る)'
         styles = {ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
                   ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',)}.get(goal.style, targeting.STYLES)
         if not [e for e in entries if e.style in styles]:
@@ -819,6 +867,12 @@ class MoveBallServer(Node):
         return None
 
     def execute_throw(self, goal_handle):
+        try:
+            return self.throw_ball(goal_handle)
+        finally:
+            self.release_motion()
+
+    def throw_ball(self, goal_handle):
         goal = goal_handle.request
         ball = goal.ball.position
         result = ThrowBall.Result()
@@ -855,9 +909,9 @@ class MoveBallServer(Node):
             plan = plan_swing(speed, release_tilt, p['swing_accel'],
                               margin_after=0.0 if underhand else 0.15)
             for tilt in (plan.start_tilt, plan.end_tilt):
-                names, q = self.arm_joints(direction, tilt)
+                joint_names, q = self.arm_joints(direction, tilt)
                 # 本当の可動範囲で確かめる (内側に狭めた範囲だと、上投げの肘 0 (上限ちょうど) が範囲外になる)
-                outside = [n for n, a, lo, hi in zip(names, q, self.joint_min, self.joint_max)
+                outside = [n for n, a, lo, hi in zip(joint_names, q, self.joint_min, self.joint_max)
                            if not lo - 1e-6 <= a <= hi + 1e-6]
                 if outside:
                     raise MotionError(f'振りの{"始め" if tilt == plan.start_tilt else "終わり"}で '
@@ -893,19 +947,33 @@ class MoveBallServer(Node):
             start, sent = self.send_swing(direction, plan)
             release_at = (start + plan.release_time - goal.release_lead
                           - (p['underhand_open_lead'] if underhand else 0.0))
-            while self.now_s() < release_at:      # 決めた時刻まで待って指を開く
+            while not sent.done() and self.now_s() < release_at:
                 time.sleep(0.0005)
-            self.open_gripper_now()
-            commanded = self.now_s()
-            self.attach_ball(MOVING_BALL, None, 0.0, attach=False)
-            while not sent.done():
-                time.sleep(0.01)
+            if not sent.done() or self.now_s() >= release_at:
+                # 遅れて受け付けられた振りは止める
+                sent.add_done_callback(self.cancel_late_swing)
+                raise MotionError('指を開く時刻までに振りの軌道が受け付けられませんでした')
             handle = sent.result()
             if not handle.accepted:
                 raise MotionError('振りの軌道をコントローラが受け付けませんでした')
             done = handle.get_result_async()
-            while not done.done():
-                time.sleep(0.01)
+            try:
+                while self.now_s() < release_at and not goal_handle.is_cancel_requested:
+                    time.sleep(0.0005)
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('キャンセルされました')
+                self.open_gripper_now()
+                result.released = True
+                commanded = self.now_s()
+                self.attach_ball(MOVING_BALL, None, 0.0, attach=False)
+            finally:
+                # 指を開かなかったときも、振りは途中で止めずに最後まで終える
+                # (速く振っている途中で止めると、実機では関節に大きな負荷がかかる)
+                while not done.done():
+                    time.sleep(0.01)
+            code = done.result().result.error_code
+            if code != FollowJointTrajectory.Result.SUCCESSFUL:
+                raise MotionError(f'振りが最後まで終わりませんでした (error_code {code})')
             time.sleep(0.3)   # joint_states が届くのを少し待つ
             result.actual_release_tilt = self.measured_release_tilt(commanded)
             result.predicted_landing.x, result.predicted_landing.y = predicted

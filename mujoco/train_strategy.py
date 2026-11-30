@@ -9,11 +9,14 @@
     model.zip          SB3 のモデル
     vecnormalize.pkl   観測の正規化パラメータ
     progress.csv       学習の経過 (strategy/score が 1 試合の平均得点、strategy/win_rate が勝率)
+    config.json        学習の引数と git のコミット
 学習のあと、今の作戦と比べる:
     .venv/bin/python mujoco/eval_strategy.py mujoco/runs/strategy_<日時>
 """
 
 import argparse
+import json
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +30,7 @@ from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from envs.boccia_strategy import BocciaStrategyEnv  # noqa: E402
+from envs.boccia_strategy import OPPONENTS, BocciaStrategyEnv  # noqa: E402
 
 RUNS_DIR = Path(__file__).resolve().parent / 'runs'
 
@@ -59,14 +62,27 @@ def main():
     parser.add_argument('--steps', type=int, default=500_000)
     parser.add_argument('--envs', type=int, default=8)
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--opponent', choices=(*OPPONENTS, 'mixed'), default='mixed')
+    parser.add_argument('--shaping', action='store_true')
     args = parser.parse_args()
 
     run_dir = RUNS_DIR / f'strategy_{datetime.now():%Y%m%d_%H%M%S}'
     run_dir.mkdir(parents=True)
+    try:
+        commit = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=RUNS_DIR.parent.parent,
+            text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = None
+    config = {**vars(args), 'git_commit': commit}
+    (run_dir / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
     torch.set_num_threads(2)
 
-    env = make_vec_env(BocciaStrategyEnv, n_envs=args.envs, seed=args.seed, vec_env_cls=SubprocVecEnv)
-    # 報酬は得点そのものなので正規化しない (観測だけ正規化する)
+    env = make_vec_env(
+        BocciaStrategyEnv, n_envs=args.envs, seed=args.seed, vec_env_cls=SubprocVecEnv,
+        vec_env_kwargs=dict(start_method='spawn'),
+        env_kwargs=dict(opponent=args.opponent, shaping=args.shaping, robot_first=None))
+    # 観測だけ正規化する.
     env = VecNormalize(env, norm_obs=True, norm_reward=False, clip_obs=10.0)
 
     model = PPO(

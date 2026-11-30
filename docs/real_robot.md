@@ -206,12 +206,11 @@ ros2 run boccia_manipulation real_throw_sweep --speeds 1.0 1.5 2.0 --release-til
 3. 止まるのを待って `/boccia/look` で見に行き、コートの中の自分のボールの位置を記録する（コートの中に 1 個だけのはず）
 4. ボールを拾う
 
-記録は `throw_sweep` と同じ列の CSV です。最初に落ちた位置は測れないので、止まった位置を入れています。これを表にして、`move_ball_real.yaml` の `throw_table` に書きます。
+記録は `throw_sweep` と同じ列に `status`（`ok` / `timeout` / `throw_failed` / `not_found` / `ambiguous`）を足した CSV で、失敗した回も 1 行残ります。最初に落ちた位置は測れないので `landing_x/y` は `nan` で、表は止まった位置（`final_x/y`）の `ok` の回だけから作ります。`move_ball_real.yaml` の `throw_table` は初めから `throw_table_real.yaml` になっていて、**このファイルが無い間は、実機の aim（狙って投げる）は断られます**（Gazebo の表で投げて外さないため）。
 
 ```bash
 ros2 run boccia_manipulation make_throw_table ~/dev/SpicyChickenCurry/docs/data/real_throw_<日付>.csv \
   --out src/boccia/boccia_manipulation/config/throw_table_real.yaml --note "実機 (日付)"
-# move_ball_real.yaml:  throw_table: throw_table_real.yaml
 ```
 
 `boccia_game` の `throw_min_reach`・`throw_max_reach` も、表の範囲に合わせます（`match_node` と `game_manager` のパラメータ）。

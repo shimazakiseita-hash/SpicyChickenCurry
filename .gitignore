@@ -19,3 +19,13 @@ __pycache__/
 
 # 学習結果（大きくなるので共有したいものだけ別途）
 mujoco/runs/
+
+# ROS のログ・記録 (大きく、写っているものに注意)
+*.bag
+*.mcap
+rosbag2_*/
+
+# カメラの画像 (人の顔が写ることがあるので、共有するものだけ確かめてから -f で追加する)
+docs/data/**/*.png
+docs/data/**/*.jpg
+docs/data/**/*.jpeg

@@ -1,5 +1,6 @@
 """targeting.py のテスト (ROS を起動せずに動く)."""
 
+import csv
 import math
 
 import pytest
@@ -67,3 +68,20 @@ def test_make_entries_rotates_back_and_skips_failures():
     assert e.spread == pytest.approx(0.01)
     (e,) = make_entries(rows)                       # 止まった位置 (転がった分も入る)
     assert e.forward == pytest.approx(0.35)
+
+
+def test_make_entries_uses_only_ok_rows_with_selected_position():
+    rows = list(csv.DictReader([
+        'style,release_tilt,speed,success,landing_x,landing_y,final_x,final_y,status',
+        'overhand,0.0,1.5,True,nan,nan,0.34,0.02,ok',
+        'overhand,0.0,1.5,True,0.30,0.0,0.36,0.0,timeout',
+        'overhand,0.0,1.5,True,0.30,0.0,0.36,0.0,throw_failed',
+        'overhand,0.0,1.5,True,0.30,0.0,0.36,0.0,not_found',
+        'overhand,0.0,1.5,True,0.30,0.0,0.36,0.0,ambiguous',
+        'overhand,0.0,1.5,True,nan,nan,nan,0.0,ok',
+        'overhand,0.0,1.5,True,nan,nan,0.36,nan,ok',
+    ]))
+    (entry,) = make_entries(rows, 'final')
+    assert entry.count == 1
+    assert (entry.forward, entry.side) == pytest.approx((0.34, 0.02))
+    assert make_entries(rows, 'landing') == []

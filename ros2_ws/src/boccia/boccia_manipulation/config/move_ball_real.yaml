@@ -30,6 +30,6 @@ move_ball_server:
     # カメラで見た位置のずれの補正 [m] (つかんだときのずれから決めた。1 回の試行から)
     look_bias_x: 0.01
 
-    # 狙いの表。実機で測ったら real_throw_sweep → make_throw_table で作り、ここに書く
-    # (空なら Gazebo で測った throw_table.yaml を使うので、狙いは合わない)
-    throw_table: ''
+    # 実機で測った狙いの表。real_throw_sweep → make_throw_table で作る
+    # 表が無ければ aim は断られる
+    throw_table: 'throw_table_real.yaml'

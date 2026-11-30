@@ -34,11 +34,12 @@ def closest_distance(balls: list[Ball], team_type: int, court: tuple[float, floa
 
 def next_thrower(balls: list[Ball], robot_type: int, human_type: int,
                  court: tuple[float, float, float, float], robot_left: int, human_left: int,
-                 first: str, last: str | None) -> str | None:
+                 first: str, last: str | None, tie_tolerance: float = 0.0) -> str | None:
     """次に投げる側 (ROBOT / HUMAN). 両方とも投げ終わっていれば None.
 
     robot_left, human_left: まだ投げていないボールの数
     first: 先攻 (最初の 1 球を投げる側)、last: 最後に投げた側 (まだ誰も投げていなければ None)
+    tie_tolerance: 同じ距離として扱う差 [m]
     """
     if robot_left <= 0 and human_left <= 0:
         return None
@@ -54,6 +55,8 @@ def next_thrower(balls: list[Ball], robot_type: int, human_type: int,
     if math.isinf(robot_d) and math.isinf(human_d):
         # 2 球目 (後攻の最初の 1 球) か、両方ともコートの外に出てしまったとき
         return second if last == first else first
+    if abs(robot_d - human_d) <= tie_tolerance:
+        return last
     if robot_d > human_d:
         return ROBOT
     if human_d > robot_d:

@@ -11,13 +11,13 @@ MuJoCo では台とボールだけを計算する (アームは入れない). �
   [1] 距離: ジャックの中心から 0〜MAX_OFFSET [m]. 0 ならジャックに当てにいく
 観測 (OBS_SIZE 次元): build_observation を参照. 位置は base_link 座標 [m]
 報酬: 試合が終わったときに、勝てば +得点、負ければ -得点.
-      途中は、ロボットの一番近いボールと人の一番近いボールの距離の差が良くなった分を少しだけ出す (shaping)
+      shaping=True のときだけ、途中の距離の差の変化も報酬に足す.
 
 寸法 (コート、ボール、置き場) は ROS と同じ court.yaml から読む.
 今の ROS の作戦 (selection.choose_game_target) を heuristic_target として入れてあり、学習した方策と比べる.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import gymnasium as gym
@@ -30,7 +30,8 @@ COURT_YAML = Path(__file__).resolve().parents[2] / 'ros2_ws/src/boccia/boccia_br
 JACK, RED, BLUE = 0, 1, 2
 BALLS_PER_SIDE = 3
 MAX_OFFSET = 0.15          # 行動の距離の最大 [m] (ジャックの中心から)
-OBS_SIZE = 4 + 2 * BALLS_PER_SIDE * 3
+OBS_SIZE = 5 + 2 * BALLS_PER_SIDE * 3
+OPPONENTS = ('heuristic', 'jack', 'random')
 TIMESTEP = 0.002
 SETTLE_SPEED = 0.002       # これより遅くなったら止まったとみなす [m/s]
 MAX_SETTLE_TIME = 4.0      # 1 球ごとに計算する最大の時間 [s]
@@ -87,8 +88,9 @@ def build_model(court, rolling_friction):
 </mujoco>'''
 
 
-def next_thrower(robot_best, human_best, robot_left, human_left, last):
-    """次に投げる側 ('robot' / 'human' / None). match.py の next_thrower と同じルール (ロボットが先攻)."""
+def next_thrower(robot_best, human_best, robot_left, human_left, last, first='robot',
+                 tie_tolerance=0.015):
+    """次に投げる側 ('robot' / 'human' / None). match.py と同じルール."""
     if robot_left <= 0 and human_left <= 0:
         return None
     if robot_left <= 0:
@@ -96,9 +98,11 @@ def next_thrower(robot_best, human_best, robot_left, human_left, last):
     if human_left <= 0:
         return 'robot'
     if last is None:
-        return 'robot'
+        return first
     if np.isinf(robot_best) and np.isinf(human_best):
         return 'human' if last == 'robot' else 'robot'
+    if abs(robot_best - human_best) <= tie_tolerance:
+        return last
     if robot_best > human_best:
         return 'robot'
     if human_best > robot_best:
@@ -142,16 +146,26 @@ def heuristic_target(jack, others, court, standoff=0.085, clearance=0.085, roll=
 class BocciaStrategyEnv(gym.Env):
     metadata = {'render_modes': []}
 
-    def __init__(self, robot_throw=ROBOT_THROW, human_throw=HUMAN_THROW, shaping=1.0,
-                 rolling_friction=0.01, court=None, seed=None):
+    def __init__(self, robot_throw=ROBOT_THROW, human_throw=HUMAN_THROW, shaping=False,
+                 rolling_friction=0.01, court=None, seed=None, opponent='mixed',
+                 robot_first=None, tie_tolerance=0.015):
         self.court = court or load_court()
         self.robot_throw, self.human_throw = robot_throw, human_throw
         self.shaping = shaping
+        if opponent not in (*OPPONENTS, 'mixed'):
+            raise ValueError(f'相手のモデルが見つかりません: {opponent}')
+        self.opponent = opponent
+        self.robot_first = robot_first
+        self.tie_tolerance = tie_tolerance
         self.model = mujoco.MjModel.from_xml_string(build_model(self.court, rolling_friction))
         self.data = mujoco.MjData(self.model)
         self.action_space = gym.spaces.Box(-1.0, 1.0, (2,), np.float32)
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_SIZE,), np.float32)
-        self.rng = np.random.default_rng(seed)
+        self._seed_rngs(seed)
+
+    def _seed_rngs(self, seed):
+        self.robot_rng, self.human_rng, self.jack_rng = (
+            np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(3))
 
     # ---- ボールの出し入れと物理 ----
 
@@ -191,17 +205,41 @@ class BocciaStrategyEnv(gym.Env):
     def throw(self, team, target, model: ThrowModel):
         """team のボールを、target に止まるように投げる (ばらつきあり)."""
         i = (1 if team == RED else 1 + BALLS_PER_SIDE) + len(self.thrown[team])
-        self.thrown[team].append(i)
         target = np.asarray(target, float)
-        direction = target / max(np.linalg.norm(target), 1e-6)       # 根元 → 狙い の向き
+        distance = np.linalg.norm(target)
+        direction = target / distance if distance else np.array([1.0, 0.0])
         side = np.array([-direction[1], direction[0]])
-        offset = self.rng.normal(0, model.sigma, 2)
-        if self.rng.random() < model.short_prob:
+        rng = self.robot_rng if team == RED else self.human_rng
+        offset = rng.normal(0, model.sigma, 2)
+        if rng.random() < model.short_prob:
             offset[0] -= model.short
         rest = target + direction * offset[0] + side * offset[1]      # 止まるはずの位置
         land = rest - direction * model.roll
+        # 手前にずらす線上で、ほかのボールと重なる区間を求める.
+        blocked = []
+        for other in (JACK, *self.thrown[RED], *self.thrown[BLUE]):
+            radius = self.court['jack_radius' if other == JACK else 'radius']
+            clearance = self.court['radius'] + radius + 1e-9
+            delta = land - self.ball_pos(other)[:2]
+            across = np.dot(delta, side)
+            if abs(across) < clearance:
+                along = np.dot(delta, direction)
+                half = np.sqrt(clearance**2 - across**2)
+                blocked.append((along - half, along + half))
+        shift = 0.0
+        for start, end in sorted(blocked):
+            if start < shift < end:
+                shift = end
+        self.thrown[team].append(i)
+        if shift and direction[0] > 0:
+            edge = max(0.0, (land[0] - self.court['rect'][0]) / direction[0])
+            shift = min(shift, edge)
+        if any(start < shift < end - 1e-10 for start, end in blocked):
+            # 手前の端にも置けないときは、場外の球として数える.
+            return
+        land -= direction * shift
         # 何も無ければ rest に止まる速さで転がす (速さは転がる距離から、あらかじめ測った関係で決める)
-        speed = self.speed_for_roll(model.roll)
+        speed = self.speed_for_roll(model.roll + shift)
         self.set_ball(i, (*land, self.court['radius'] + 0.002), (*(direction * speed), 0.0))
         self.settle()
 
@@ -227,32 +265,48 @@ class BocciaStrategyEnv(gym.Env):
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None:
-            self.rng = np.random.default_rng(seed)
+            self._seed_rngs(seed)
         if not hasattr(self, 'roll_table'):
             self.calibrate_rolling()
         mujoco.mj_resetData(self.model, self.data)
         x0, x1, y0, y1 = self.court['rect']
-        jack = (self.rng.uniform(x0 + 0.10, x1 - 0.08), self.rng.uniform(y0 + 0.10, y1 - 0.10))
+        jack = (self.jack_rng.uniform(x0 + 0.10, x1 - 0.08), self.jack_rng.uniform(y0 + 0.10, y1 - 0.10))
         self.set_ball(0, (*jack, self.court['jack_radius']))
         mujoco.mj_forward(self.model, self.data)
         self.thrown = {RED: [], BLUE: []}
         self.last = None
-        self.margin = 0.0
+        random_first = bool(self.human_rng.integers(2))
+        robot_first = random_first if self.robot_first is None else self.robot_first
+        self.first = 'robot' if robot_first else 'human'
+        self.match_opponent = self.opponent
+        self.match_human_throw = self.human_throw
+        if self.opponent == 'mixed':
+            self.match_opponent = self.human_rng.choice(OPPONENTS)
+            self.match_human_throw = replace(self.human_throw, sigma=self.human_rng.uniform(0.02, 0.05))
         self.play_until_robot_turn()
+        self.margin = self.distance_margin()
         return self.observation(), {}
 
     def left(self, team):
         return BALLS_PER_SIDE - len(self.thrown[team])
 
     def who_next(self):
-        return next_thrower(self.best(RED), self.best(BLUE), self.left(RED), self.left(BLUE), self.last)
+        if not self.on_court(self.ball_pos(JACK)):
+            return None
+        return next_thrower(self.best(RED), self.best(BLUE), self.left(RED), self.left(BLUE),
+                            self.last, self.first, self.tie_tolerance)
 
     def play_until_robot_turn(self):
         """人のモデルの番を、ロボットの番が来るか試合が終わるまで進める."""
         while self.who_next() == 'human':
             jack = self.ball_pos(0)[:2]
-            others = [self.ball_pos(i)[:2] for t in (RED, BLUE) for i in self.thrown[t]]
-            self.throw(BLUE, heuristic_target(jack, others, self.court), self.human_throw)
+            if self.match_opponent == 'heuristic':
+                target = self.heuristic()
+            elif self.match_opponent == 'jack':
+                target = jack - jack / np.linalg.norm(jack) * 0.085
+            else:
+                target = jack + self.human_rng.uniform(-0.10, 0.10, 2)
+            self.throw(BLUE, target, self.match_human_throw)
             self.last = 'human'
 
     def action_to_target(self, action):
@@ -263,6 +317,8 @@ class BocciaStrategyEnv(gym.Env):
         target = jack + dist * np.array([np.cos(angle), np.sin(angle)])
         # 投げて届く範囲 (根元から 0.22〜0.54 m、ROS の throw_min_reach / throw_max_reach) に収める
         d = np.linalg.norm(target)
+        if d == 0:
+            return np.array([0.22, 0.0])
         return target / d * np.clip(d, 0.22, 0.54)
 
     def step(self, action):
@@ -276,13 +332,15 @@ class BocciaStrategyEnv(gym.Env):
 
     def step_target(self, target):
         """狙う位置 (base_link) を直接指定して 1 球投げる. 学習以外 (今の作戦との比較など) で使う."""
-        self.throw(RED, target, self.robot_throw)
-        self.last = 'robot'
-        self.play_until_robot_turn()
-        margin = self.best(BLUE) - self.best(RED)   # プラスならロボットが勝っている
-        margin = float(np.clip(margin, -0.3, 0.3)) if np.isfinite(margin) else (0.3 if np.isfinite(self.best(RED)) else -0.3)
-        reward = self.shaping * (margin - self.margin)
-        self.margin = margin
+        reward = 0.0
+        if self.who_next() is not None:
+            self.throw(RED, target, self.robot_throw)
+            self.last = 'robot'
+            self.play_until_robot_turn()
+            if self.shaping and self.on_court(self.ball_pos(JACK)):
+                margin = self.distance_margin()
+                reward = margin - self.margin
+                self.margin = margin
         done = self.who_next() is None
         info = {}
         if done:
@@ -291,6 +349,13 @@ class BocciaStrategyEnv(gym.Env):
             reward += score
             info = {'score': score, 'win': winner == 'robot', 'lose': winner == 'human'}
         return self.observation(), float(reward), done, False, info
+
+    def distance_margin(self):
+        """一番近いボールの距離の差. プラスならロボットが勝っている."""
+        robot, human = self.best(RED), self.best(BLUE)
+        if robot == human:
+            return 0.0
+        return float(np.clip(human - robot, -0.3, 0.3))
 
     def result(self):
         """(勝った側, 得点). match.py の match_result と同じ."""
@@ -306,11 +371,12 @@ class BocciaStrategyEnv(gym.Env):
 
     def observation(self):
         """[ジャック x, y, ロボットの残り, 人の残り, ロボットのボール 3 個 (ジャックからの dx, dy, ある/なし),
-            人のボール 3 個 (同じ)]. ボールはジャックに近い順. 無いところは 0."""
+            人のボール 3 個 (同じ), ロボットが先攻なら 1、後攻なら 0].
+            位置と残り球数は今までと同じ場所に入る. ボールはジャックに近い順. 無いところは 0."""
         jack = self.ball_pos(0)[:2]
         obs = [jack[0], jack[1], self.left(RED) / BALLS_PER_SIDE, self.left(BLUE) / BALLS_PER_SIDE]
         for team in (RED, BLUE):
             rel = sorted((p - jack for p in self.team_positions(team)), key=np.linalg.norm)
             for k in range(BALLS_PER_SIDE):
                 obs += [*rel[k], 1.0] if k < len(rel) else [0.0, 0.0, 0.0]
-        return np.array(obs, np.float32)
+        return np.array([*obs, float(self.first == 'robot')], np.float32)

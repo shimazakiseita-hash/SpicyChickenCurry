@@ -343,14 +343,14 @@ Gazebo での結果（2026-10-26、60 mm・90 g のボール。75 mm・210 g は
 ## ロボット vs 人の試合（match_node）と試合のウィンドウ（match_gui）
 
 ボッチャのルールどおりに、ロボット（赤）と人（青）が交互に投げる 1 エンドを進めます（`boccia_game/match_node.py`、ルールの判断は `match.py`）。
+**ルールと、困ったときの操作は [docs/match_rules.md](../../../docs/match_rules.md) にまとめてあります。**
 
-1. 人がジャックを置き、ロボットのボールを置き場に x 方向に並べる。
-2. ロボットが先攻（`robot_first`）で 1 球、人が 1 球投げる。
-3. そのあとは、**ジャックに一番近いボールが遠い側**が次を投げる。コートにボールが無い側は一番遠いとみなし、同じ距離なら最後に投げた側がもう一度。
-4. 片方が投げ終わったら、もう片方が残りを全部投げる。
-5. 終わったら、勝った側と得点（相手の一番近いボールより内側にある数）を出す。
+ロボットの番では、見に行って（手首のカメラ）、今の作戦（`selection.choose_game_target`）で狙う位置を決めて投げます。人が投げたら、ウィンドウの「人が投げた」ボタン（または `/boccia/human_done`）で知らせます。
 
-ロボットの番では、見に行って（手首のカメラ）、今の作戦（`selection.choose_game_target`）で狙う位置を決めて投げます。人が投げたら、ウィンドウの「人が投げた」ボタン（または `/boccia/human_done`）で知らせます。人の残りの数はこのボタンで数え、ロボットの残りは置き場に見えている数で数えます。
+- ロボットの残りのボールは「`robot_balls` − 投げた数」で数える（カメラで置き場を数えると、見えなかっただけで減ってしまうため）
+- うまくいかないとき（見えない、狙えない、投げられない、ジャックが場外）は試合を終わらせずに**一時停止**し、人が確かめてから「再開」か「投げたことにする」を選ぶ
+- 「試合を中断」はアームの動作を取り消してから止める。取り消しが終わるまで次の試合は始められない。**非常停止ではない**
+- move_ball_server は、MoveBall・ThrowBall・/boccia/look を同時に 1 つしか受け付けない（動作中の依頼は断る）
 
 ```bash
 # 実機
@@ -362,14 +362,22 @@ ros2 launch boccia_bringup gazebo.launch.py scenario:=$(ros2 pkg prefix boccia_s
 ros2 launch boccia_bringup match_gui.launch.py use_look:=false use_sim_time:=true
 ```
 
-ウィンドウ（`match_gui`）:
+| サービス・トピック | 型 | 内容 |
+|---|---|---|
+| /boccia/start_match | std_srvs/Trigger | 試合を始める |
+| /boccia/human_done | std_srvs/Trigger | 人が 1 球投げた |
+| /boccia/match_resume | std_srvs/Trigger | 一時停止から再開（見に行ってから次を決める） |
+| /boccia/match_count_throw | std_srvs/Trigger | 一時停止中に、直前のロボットの投球を 1 球と数えて再開 |
+| /boccia/stop_match | std_srvs/Trigger | 試合を中断 |
+| /boccia/match_state | std_msgs/String (JSON, latched) | 状態 (`phase`: idle / running / paused / stopping / finished)、手番、残り、暫定の勝ち・得点、一時停止の理由、狙いと理由 |
+| /boccia/match_status | std_msgs/String (latched) | 状態の文章（ログと同じ） |
+| /boccia/match_target | geometry_msgs/PointStamped (latched) | ロボットが狙う位置 |
 
-- ボタン: 試合開始 / 人が投げた / 見に行く / 試合を止める
-- 状態（「人の番です（残り 2 個）」など）と、両チームのジャックまでの一番近い距離
-- コートを上から見た図: 見えたボール、ロボットが狙う位置（黄色の円）と、落ちてから止まるまでの道筋（矢印）
-- 出来事の記録
+ウィンドウ（`match_gui`、1240×680）: 左にコートを上から見た図（狙いはマゼンタ、落ちてから止まるまでの矢印、ボールの横にジャックまでの距離）、右に暫定の得点・手番・残りのボール・一時停止の理由・狙いの理由・ボタン・出来事の記録。ボタンは状態に合わせて押せる・押せないが変わり、「試合を中断」は確認が出ます。
 
-Gazebo での結果（2026-11-30、`scenario_match.yaml`、人のボールはスクリプトで置いた）: ルールどおりに 6 球（ロボット 3、人 3）を投げ、人の勝ち 2 点（赤の一番近いボール 9.9 cm、青 7.8 cm）。
+Gazebo での確認（2026-11-30、`scenario_match.yaml`、人のボールはスクリプトで置いた）:
+- 6 球（ロボット 3、人 3）をルールどおりに投げ、人の勝ち 3 点
+- ロボットが投げている途中で中断 → `stopping` → アームの取り消しが終わってから `idle`。`stopping` の間の試合開始は断られた
 
 ## 1 試合を通して行う（play_game）
 

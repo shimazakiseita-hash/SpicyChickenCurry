@@ -107,16 +107,18 @@ def make_entries(rows, position: str = 'final') -> list[TableEntry]:
     position: 'final' = 止まった位置 (final_x, final_y) / 'landing' = 最初に台に触れた位置.
 
     向き 0 以外で投げた記録は、その向きの分だけ回し戻して使う.
-    成功して落下位置が測れた回だけを使い、条件 (投げ方・離す角度・速さ) ごとに平均する.
+    成功して指定の位置が測れた回だけを使い、条件 (投げ方・離す角度・速さ) ごとに平均する.
     """
     groups = {}
     for r in rows:
-        if r['success'] not in (True, 'True') or math.isnan(float(r['landing_x'])):   # 投げられなかった回
+        if r['success'] not in (True, 'True') or r.get('status', 'ok') != 'ok':
             continue
         if abs(float(r.get('lead') or 0.0)) > 1e-9:
             continue   # 指を開く指令を早めた試験 (release_lead) は、狙うときには使わないので除く
         d = float(r.get('direction') or 0.0)
         x, y = float(r[f'{position}_x']), float(r[f'{position}_y'])
+        if math.isnan(x) or math.isnan(y):
+            continue
         forward = x * math.cos(d) + y * math.sin(d)
         side = -x * math.sin(d) + y * math.cos(d)
         key = (r['style'], round(float(r['release_tilt']), 4), round(float(r['speed']), 4))
