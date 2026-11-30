@@ -1,9 +1,13 @@
-from glob import glob
 import os
 
 from setuptools import find_packages, setup
 
 package_name = 'boccia_game'
+web_files = [
+    (os.path.join('share', package_name, directory),
+     [os.path.join(directory, name) for name in sorted(files)])
+    for directory, _, files in os.walk('web') if files
+]
 
 setup(
     name=package_name,
@@ -12,7 +16,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-    ],
+    ] + web_files,
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},
     zip_safe=True,
@@ -25,7 +29,7 @@ setup(
             'game_manager_node = boccia_game.game_manager_node:main',
             'scorer_node = boccia_game.scorer_node:main',
             'match_node = boccia_game.match_node:main',
-            'match_gui = boccia_game.match_gui:main',
+            'match_web = boccia_game.match_web:main',
         ],
     },
 )
