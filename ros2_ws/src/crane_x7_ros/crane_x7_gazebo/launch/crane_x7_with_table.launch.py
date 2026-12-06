@@ -24,10 +24,11 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import SetParameter
-
+from moveit_configs_utils import MoveItConfigsBuilder
 
 def generate_launch_description():
     # PATHを追加で通さないとSTLファイルが読み込まれない
+
     env = {
         'GZ_SIM_SYSTEM_PLUGIN_PATH': os.environ['LD_LIBRARY_PATH'],
         'GZ_SIM_RESOURCE_PATH': os.path.dirname(
@@ -72,7 +73,36 @@ def generate_launch_description():
     description_loader.gz_control_config_package = 'crane_x7_control'
     description_loader.gz_control_config_file_path = 'config/crane_x7_controllers.yaml'
     description = description_loader.load()
+    # MoveItPy 用の設定を読み込む
+    manipulation_share = get_package_share_directory('boccia_manipulation')
 
+    moveit_config = (
+        MoveItConfigsBuilder('crane_x7')
+        .planning_pipelines(
+            pipelines=['ompl', 'pilz_industrial_motion_planner']
+        )
+        .moveit_cpp(
+            file_path=os.path.join(
+                manipulation_share, 'config', 'moveit_py.yaml'
+            )
+        )
+        .to_moveit_configs()
+    )
+
+    # Gazebo用に読み込んだロボットのURDFを使用する
+    moveit_config.robot_description = {
+        'robot_description': description
+    }
+    moveit_params = moveit_config.to_dict()
+
+    moveit_params.update({
+        'use_sim_time': True,
+        'court_config': os.path.join(
+          get_package_share_directory('boccia_bringup'),
+        'config',
+        'court.yaml'
+        ),
+    })
     robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -97,8 +127,7 @@ def generate_launch_description():
     spawn_joint_state_controller = Node(
         package='controller_manager',
         executable='spawner',
-        output='screen',
-        arguments=['joint_state_controller'],
+        output='screen',       arguments=['joint_state_controller'],
     )
 
     # Lyrical の gz_ros2_control では URDF 側の <parameters> がコントローラに渡らないため、
@@ -129,7 +158,23 @@ def generate_launch_description():
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
         ],
     )
-
+    move_ball_server = Node(
+        package='boccia_manipulation',
+         executable='move_ball_server',
+        output='screen',
+        parameters=[moveit_params],
+    )
+    spawn_balls = Node(
+        package='boccia_sim',
+        executable='gazebo_ball_spawner',
+        output='screen',
+        parameters=[{
+            'use_sim_time': True,
+            'scenario': '/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_sim/config/scenario_default.yaml',
+            'court_config': '/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_bringup/config/court.yaml',
+            'world': 'default',
+        }],
+    )
     return LaunchDescription(
         [
             declare_world,
@@ -142,5 +187,7 @@ def generate_launch_description():
             spawn_arm_controller,
             spawn_gripper_controller,
             bridge,
+            move_ball_server,
+            spawn_balls,
         ]
     )
