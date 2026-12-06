@@ -1,0 +1,3 @@
+[console_scripts]
+make_throw_table = boccia_manipulation.make_throw_table:main
+move_ball_server = boccia_manipulation.move_ball_server:main

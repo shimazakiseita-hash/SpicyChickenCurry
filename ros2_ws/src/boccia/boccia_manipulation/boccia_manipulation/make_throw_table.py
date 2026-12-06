@@ -24,8 +24,6 @@ HEADER = """\
 # ThrowBall で aim: true のとき、move_ball_server がこの表を補間して投げ方を決める (targeting.py)。
 # 実機・ボール・投げ方の設定 (move_ball.yaml) を変えたら、throw_sweep で測り直して作り直す。
 """
-
-
 def main():
     parser = argparse.ArgumentParser(description='throw_sweep の CSV から throw_table.yaml を作る')
     parser.add_argument('csv', nargs='+', help='throw_sweep の記録')
@@ -35,7 +33,6 @@ def main():
     parser.add_argument('--position', choices=['final', 'landing'], default='final',
                         help='final: 止まった位置 (転がる分も入る) / landing: 最初に台に触れた位置')
     args = parser.parse_args()
-
     rows = []
     for path in args.csv:
         with open(path, newline='') as f:
@@ -53,7 +50,5 @@ def main():
     for e in used:
         print(f'  {e.style:9s} 離す角度 {e.release_tilt:+.2f} 速さ {e.speed:.2f}: '
               f'距離 {e.reach:.3f} m 横 {e.side * 100:+.1f} cm ばらつき {e.spread * 100:.1f} cm ({e.count} 回)')
-
-
 if __name__ == '__main__':
     main()

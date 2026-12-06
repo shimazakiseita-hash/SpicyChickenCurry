@@ -65,8 +65,8 @@ move_ball_server:
     keepout_height: 0.085
 
     # 速度・加速度の倍率 (0.0〜1.0)。実機では小さめから始める
-    velocity_scaling: 0.3
-    acceleration_scaling: 0.3
+    velocity_scaling: 0.1
+    acceleration_scaling: 0.1
     # グリッパーだけはゆっくり動かす (速く開くと指がボールを弾いて転がしてしまう)
     gripper_velocity_scaling: 0.1
     # 押し出すときの速さ (速いほどボールが遠くまで転がる。段階 2 の「力加減」につながる)
@@ -78,7 +78,7 @@ move_ball_server:
     #   throw_bend:        手首の曲げ [rad]. 指先を投げる向き (前) に向け、手のひらでボールを後ろから押す
     #                      (指が上向きだと、ボールが手のひらに乗ったまま離れない)
     #   throw_wrist:       手首の回転 [rad]. 指が左右に開く向き (前後に開くと前の指がボールをふさぐ)
-    swing_accel: 5.0
+    swing_accel: 2.0
     swing_start_delay: 0.3
     throw_bend: -1.55
     throw_wrist: 1.5708
@@ -87,7 +87,7 @@ move_ball_server:
     #   underhand_bend: 手首を曲げて、振り上げる向きに指先を向ける (手のひらでボールを押す)
     #   この値は、手のひらの向き・離す高さ (0.25 m 付近)・振りの最低点 (台から 15 cm 以上) を
     #   順運動学で探して決めた. 肩 0.6〜1.2 rad/s で x 0.26〜0.38 m に落ちる
-    underhand_tilt_ref: 0.0
+    underhand_tiltt_ref: -0.17
     underhand_elbow_ref: -2.2
     underhand_elbow_ratio: 2.0
     underhand_bend: 1.5

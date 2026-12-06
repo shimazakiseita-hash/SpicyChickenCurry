@@ -1,0 +1,26 @@
+# 狙って投げるための表 (make_throw_table で作った. 手で書き換えない)
+#
+# 向き 0 で投げたときのボールの位置 (同じ条件で count 回投げた平均。position が final なら止まった位置、
+# landing なら最初に台に触れた位置)。
+#   forward: 前への距離 (base_link の x) [m]、side: 横のずれ (y、左がプラス) [m]
+#   spread: 平均からのずれの二乗平均 [m] (ばらつき)
+# ThrowBall で aim: true のとき、move_ball_server がこの表を補間して投げ方を決める (targeting.py)。
+# 実機・ボール・投げ方の設定 (move_ball.yaml) を変えたら、throw_sweep で測り直して作り直す。
+
+source: Gazebo 2026-10-26 (直径 75 mm・210 g、各条件 3 回)
+position: final
+entries:
+- {style: underhand, release_eblow 0.0, speed: 0.4, forward: 0.3904, side: -0.0118, spread: 0.0066, count: 3}
+- {style: underhand, release_eblow: 0.0, speed: 0.5, forward: 0.3915, side: -0.0123, spread: 0.0096, count: 3}
+- {style: underhand, release_eblow 0.0, speed: 0.6, forward: 0.4109, side: -0.0122, spread: 0.0102, count: 3}
+- {style: underhand, release_eblow: 0.0, speed: 0.7, forward: 0.4282, side: -0.012, spread: 0.0069, count: 3}
+- {style: underhand, release_eblow: 0.0, speed: 0.8, forward: 0.4254, side: -0.0053, spread: 0.0243, count: 3}
+- {style: underhand, release_eblow: 0.0, speed: 0.9, forward: 0.4275, side: -0.0163, spread: 0.0101, count: 3}
+- {style: underhand, release_eblow: 0.0, speed: 1.0, forward: 0.4269, side: -0.0176, spread: 0.0015, count: 2}
+- {style: underhand, release_eblow: 0.1, speed: 0.4, forward: 0.3433, side: -0.0161, spread: 0.0126, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 0.5, forward: 0.3451, side: -0.0129, spread: 0.0125, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 0.6, forward: 0.3713, side: -0.0149, spread: 0.013, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 0.7, forward: 0.367, side: -0.0165, spread: 0.019, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 0.8, forward: 0.3915, side: -0.0123, spread: 0.0192, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 0.9, forward: 0.385, side: -0.0134, spread: 0.0237, count: 3}
+- {style: underhand, release_eblow: 0.1, speed: 1.0, forward: 0.3659, side: -0.0144, spread: 0.0073, count: 3}
