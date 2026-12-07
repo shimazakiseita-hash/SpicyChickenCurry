@@ -1,0 +1,6 @@
+balls:
+- type: red
+  x: -0.1
+  y: -0.35
+  z: 0.0375
+frame_id: base_link
