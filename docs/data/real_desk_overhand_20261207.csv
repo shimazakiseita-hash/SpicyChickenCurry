@@ -1,0 +1,4 @@
+speed,release_tilt,lead,repeat,success,actual_release_tilt,predicted_x,predicted_y,landing_x,landing_y,final_x,final_y,style,direction,message,status
+1.0,0.0,0.0,0,False,0.021475731030398976,0.3719816566080234,0.0,nan,nan,nan,nan,overhand,0.0,"投げました (予想の落下位置 0.372, 0.000、指が開き始めた角度 +0.021 rad)",not_found
+1.5,0.0,0.0,0,True,0.023009711818284616,0.49111560702675455,0.0,nan,nan,0.6,0.0,overhand,0.0,"投げました (予想の落下位置 0.491, 0.000、指が開き始めた角度 +0.023 rad)",ok
+2.0,0.0,0.0,0,True,0.03681553890925539,0.6073031757858567,0.0,nan,nan,0.9,0.0,overhand,0.0,"投げました (予想の落下位置 0.607, 0.000、指が開き始めた角度 +0.037 rad)",ok
