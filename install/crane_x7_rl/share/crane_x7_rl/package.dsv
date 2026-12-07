@@ -1,0 +1,9 @@
+source;share/crane_x7_rl/hook/pythonpath.ps1
+source;share/crane_x7_rl/hook/pythonpath.dsv
+source;share/crane_x7_rl/hook/pythonpath.sh
+source;share/crane_x7_rl/hook/ament_prefix_path.ps1
+source;share/crane_x7_rl/hook/ament_prefix_path.dsv
+source;share/crane_x7_rl/hook/ament_prefix_path.sh
+source;../../build/crane_x7_rl/share/crane_x7_rl/hook/pythonpath_develop.ps1
+source;../../build/crane_x7_rl/share/crane_x7_rl/hook/pythonpath_develop.dsv
+source;../../build/crane_x7_rl/share/crane_x7_rl/hook/pythonpath_develop.sh

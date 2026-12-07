@@ -1,0 +1,9 @@
+source;share/boccia_sim/hook/pythonpath.ps1
+source;share/boccia_sim/hook/pythonpath.dsv
+source;share/boccia_sim/hook/pythonpath.sh
+source;share/boccia_sim/hook/ament_prefix_path.ps1
+source;share/boccia_sim/hook/ament_prefix_path.dsv
+source;share/boccia_sim/hook/ament_prefix_path.sh
+source;../../build/boccia_sim/share/boccia_sim/hook/pythonpath_develop.ps1
+source;../../build/boccia_sim/share/boccia_sim/hook/pythonpath_develop.dsv
+source;../../build/boccia_sim/share/boccia_sim/hook/pythonpath_develop.sh

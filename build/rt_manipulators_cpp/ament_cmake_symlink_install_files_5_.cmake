@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/rt_manipulators_cpp_ros2/rt_manipulators_lib" FILES "/home/fukuisakuya/SpicyChickenCurry/build/rt_manipulators_cpp/ament_cmake_environment_hooks/ament_prefix_path.dsv" "DESTINATION" "share/rt_manipulators_cpp/environment")

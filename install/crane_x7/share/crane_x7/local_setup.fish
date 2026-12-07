@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/crane_x7/ament_cmake_environment_hooks/local_setup.fish

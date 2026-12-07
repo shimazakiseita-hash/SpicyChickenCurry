@@ -1,0 +1,9 @@
+source;share/boccia_perception/hook/pythonpath.ps1
+source;share/boccia_perception/hook/pythonpath.dsv
+source;share/boccia_perception/hook/pythonpath.sh
+source;share/boccia_perception/hook/ament_prefix_path.ps1
+source;share/boccia_perception/hook/ament_prefix_path.dsv
+source;share/boccia_perception/hook/ament_prefix_path.sh
+source;../../build/boccia_perception/share/boccia_perception/hook/pythonpath_develop.ps1
+source;../../build/boccia_perception/share/boccia_perception/hook/pythonpath_develop.dsv
+source;../../build/boccia_perception/share/boccia_perception/hook/pythonpath_develop.sh

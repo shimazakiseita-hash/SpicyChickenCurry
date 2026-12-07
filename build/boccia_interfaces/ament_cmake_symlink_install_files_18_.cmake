@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_interfaces" FILES "/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_interfaces/action/MoveBall.action" "DESTINATION" "share/boccia_interfaces/action")

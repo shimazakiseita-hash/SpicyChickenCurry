@@ -1,0 +1,26 @@
+[1.148s] Invoking command in '/home/fukuisakuya/SpicyChickenCurry/build/boccia_perception': AMENT_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces:${AMENT_PREFIX_PATH} CMAKE_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces:${CMAKE_PREFIX_PATH} DEBUGINFOD_URLS=https://debuginfod.ubuntu.com LD_LIBRARY_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib:${LD_LIBRARY_PATH} PYTHONPATH=/home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/python3.14/site-packages:/home/fukuisakuya/SpicyChickenCurry/build/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/python3.14/site-packages:/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/build --no-deps symlink_data
+[1.447s] running develop
+[1.604s] running egg_info
+[1.621s] creating boccia_perception.egg-info
+[1.621s] writing boccia_perception.egg-info/PKG-INFO
+[1.622s] writing dependency_links to boccia_perception.egg-info/dependency_links.txt
+[1.622s] writing entry points to boccia_perception.egg-info/entry_points.txt
+[1.622s] writing requirements to boccia_perception.egg-info/requires.txt
+[1.622s] writing top-level names to boccia_perception.egg-info/top_level.txt
+[1.622s] writing manifest file 'boccia_perception.egg-info/SOURCES.txt'
+[1.657s] reading manifest file 'boccia_perception.egg-info/SOURCES.txt'
+[1.658s] writing manifest file 'boccia_perception.egg-info/SOURCES.txt'
+[1.676s] running build_ext
+[1.676s] Creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/python3.14/site-packages/boccia-perception.egg-link (link to .)
+[1.677s] Installing ball_detector_node script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+[1.677s] Installing calibrate_camera script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+[1.677s] Installing make_marker script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+[1.677s] 
+[1.677s] Installed /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception
+[1.677s] running symlink_data
+[1.677s] creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/ament_index/resource_index/packages
+[1.677s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/resource/boccia_perception -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/ament_index/resource_index/packages
+[1.678s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/package.xml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception
+[1.678s] creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception/config
+[1.678s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/config/ball_detector.yaml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception/config
+[1.718s] Invoked command in '/home/fukuisakuya/SpicyChickenCurry/build/boccia_perception' returned '0': AMENT_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces:${AMENT_PREFIX_PATH} CMAKE_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces:${CMAKE_PREFIX_PATH} DEBUGINFOD_URLS=https://debuginfod.ubuntu.com LD_LIBRARY_PATH=/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib:${LD_LIBRARY_PATH} PYTHONPATH=/home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/python3.14/site-packages:/home/fukuisakuya/SpicyChickenCurry/build/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/python3.14/site-packages:/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/build --no-deps symlink_data

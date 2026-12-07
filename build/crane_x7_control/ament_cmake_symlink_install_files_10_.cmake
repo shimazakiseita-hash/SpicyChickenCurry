@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_ros/crane_x7_control" FILES "/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_control/ament_cmake_environment_hooks/local_setup.fish" "DESTINATION" "share/crane_x7_control")

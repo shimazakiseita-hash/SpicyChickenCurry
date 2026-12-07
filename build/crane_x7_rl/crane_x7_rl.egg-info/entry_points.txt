@@ -1,0 +1,2 @@
+[console_scripts]
+reach_policy_node = crane_x7_rl.reach_policy_node:main

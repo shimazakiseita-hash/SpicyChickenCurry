@@ -1,0 +1,21 @@
+// generated from rosidl_adapter/resource/msg.idl.em
+// with input from boccia_interfaces/msg/BallArray.msg
+// generated code does not contain a copyright notice
+
+#include "boccia_interfaces/msg/Ball.idl"
+#include "std_msgs/msg/Header.idl"
+
+module boccia_interfaces {
+  module msg {
+    @verbatim (language="comment", text=
+      "ある時刻に検出されたボールの一覧 (トピック /boccia/balls)" "\n"
+      "" "\n"
+      "header.frame_id: ボール位置の座標系 (通常は base_link)" "\n"
+      "header.stamp:    元になったカメラ画像の時刻")
+    struct BallArray {
+      std_msgs::msg::Header header;
+
+      sequence<boccia_interfaces::msg::Ball> balls;
+    };
+  };
+};

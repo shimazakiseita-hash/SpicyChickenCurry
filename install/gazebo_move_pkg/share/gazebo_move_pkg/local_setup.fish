@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg/ament_cmake_environment_hooks/local_setup.fish

@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_interfaces" FILES "/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/ament_cmake_index/share/ament_index/resource_index/parent_prefix_path/boccia_interfaces" "DESTINATION" "share/ament_index/resource_index/parent_prefix_path")

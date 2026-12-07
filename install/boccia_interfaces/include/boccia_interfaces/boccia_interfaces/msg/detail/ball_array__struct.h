@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_generator_c/boccia_interfaces/msg/detail/ball_array__struct.h

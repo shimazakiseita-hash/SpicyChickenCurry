@@ -1,0 +1,31 @@
+running develop
+running egg_info
+creating boccia_sim.egg-info
+writing boccia_sim.egg-info/PKG-INFO
+writing dependency_links to boccia_sim.egg-info/dependency_links.txt
+writing entry points to boccia_sim.egg-info/entry_points.txt
+writing requirements to boccia_sim.egg-info/requires.txt
+writing top-level names to boccia_sim.egg-info/top_level.txt
+writing manifest file 'boccia_sim.egg-info/SOURCES.txt'
+reading manifest file 'boccia_sim.egg-info/SOURCES.txt'
+writing manifest file 'boccia_sim.egg-info/SOURCES.txt'
+running build_ext
+Creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/python3.14/site-packages/boccia-sim.egg-link (link to .)
+Installing aim_test script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+Installing fake_ball_publisher script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+Installing gazebo_ball_publisher script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+Installing gazebo_ball_spawner script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+Installing synthetic_camera_node script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+Installing throw_sweep script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/lib/boccia_sim
+
+Installed /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim
+running symlink_data
+creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/ament_index/resource_index/packages
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/resource/boccia_sim -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/ament_index/resource_index/packages
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/package.xml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim
+creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/config
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/config/scenario_game.yaml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/config
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/config/scenario_default.yaml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/config
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/config/scenario_throw.yaml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/config
+creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/worlds
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_sim/worlds/README.md -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_sim/share/boccia_sim/worlds

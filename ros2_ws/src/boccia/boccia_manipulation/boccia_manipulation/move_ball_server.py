@@ -363,8 +363,11 @@ class MoveBallServer(Node):
             self.arm.set_goal_state(pose_stamped_msg=pose, pose_link=self.p['ee_link'])
             self.run_free(what)
             return
-
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            self.get_logger().warning(
+    f'arm_group={self.p["arm_group"]}, '
+    f'joint_names={scene.current_state.get_joint_group_positions(self.p["arm_group"])}'
+             )
             start = np.asarray(scene.current_state.get_joint_group_positions(self.p['arm_group']))
         state = RobotState(self.moveit.get_robot_model())
         goal = self.solve_ik_near(state, start, np.array([x, y, z]))
@@ -502,7 +505,9 @@ class MoveBallServer(Node):
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(configuration_name='home')
         self.run_free('home への移動')
-
+    def throw_ready(self):
+        self.arm.set_goal_state(configuration_name='throw_ready')
+        self.run_free('投球準備姿勢への移動')
     def set_gripper(self, angle, what):
         self.gripper.set_start_state_to_current_state()
         state = RobotState(self.moveit.get_robot_model())
@@ -861,17 +866,11 @@ class MoveBallServer(Node):
                     '狙いがずれるかもしれません (置き場のボールは指が開く向き (y) と直角の x 方向に並べる)')
             self.set_ball(MOVING_BALL, ball, diameter)
 
-            self.pick_up(stage, ball, diameter, pick_yaw)
-
             stage('windup')   # 腕をまっすぐ上に伸ばし、後ろに倒した姿勢 (振り始め) へ
             _, q_start = self.arm_joints(direction, plan.start_elbow)
-            state = RobotState(self.moveit.get_robot_model())
-            state.set_joint_group_positions(p['arm_group'], q_start)
-            state.update()
-            self.arm.set_start_state_to_current_state()
-            self.arm.set_goal_state(robot_state=state)
-            self.run_free('振り始めの姿勢への移動')
-
+            # Homeから投球準備姿勢へ移動
+            stage('throw_ready')
+            self.throw_ready()
             stage('swing')
             start, sent = self.send_swing(direction, plan)
             release_at = (start + plan.release_time - goal.release_lead

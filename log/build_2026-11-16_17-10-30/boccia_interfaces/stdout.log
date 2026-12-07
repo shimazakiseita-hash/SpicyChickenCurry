@@ -1,0 +1,322 @@
+-- The C compiler identification is GNU 15.2.0
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 2.8.8 (/opt/ros/lyrical/share/ament_cmake/cmake)
+-- Override CMake install command with custom implementation using symlinks instead of copying resources
+-- Found rosidl_default_generators: 1.8.1 (/opt/ros/lyrical/share/rosidl_default_generators/cmake)
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found rosidl_adapter: 5.2.1 (/opt/ros/lyrical/share/rosidl_adapter/cmake)
+-- Found geometry_msgs: 5.9.3 (/opt/ros/lyrical/share/geometry_msgs/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.14.4") found components: Interpreter
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found Python3: /usr/bin/python3 (found version "3.14.4") found components: Interpreter Development NumPy Development.Module Development.Embed
+-- Found Python3: /usr/bin/python3 (found version "3.14.4") found components: Interpreter
+-- Configuring done (5.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: /home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces
+[  1%] [1m[34mGenerating Rust code for ROS interfaces[0m
+[  2%] [1m[34mGenerating type hashes for ROS interfaces[0m
+[  2%] Built target boccia_interfaces__rosidl_generator_type_description
+[  4%] [1m[34mGenerating C code for ROS interfaces[0m
+[  5%] [1m[34mGenerating C++ code for ROS interfaces[0m
+[  5%] Built target boccia_interfaces__rs
+[  6%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/score__description.c.o[0m
+[  8%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball_array__functions.c.o[0m
+[  9%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball_array__description.c.o[0m
+[ 10%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball__description.c.o[0m
+[ 12%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball__type_support.c.o[0m
+[ 13%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/move_ball__description.c.o[0m
+[ 13%] Built target boccia_interfaces__cpp
+[ 16%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/throw_ball__type_support.c.o[0m
+[ 16%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball__functions.c.o[0m
+[ 17%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/move_ball__type_support.c.o[0m
+[ 18%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/throw_ball__functions.c.o[0m
+[ 20%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/ball_array__type_support.c.o[0m
+[ 21%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/score__type_support.c.o[0m
+[ 22%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/move_ball__functions.c.o[0m
+[ 24%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/action/detail/throw_ball__description.c.o[0m
+[ 25%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_c.dir/rosidl_generator_c/boccia_interfaces/msg/detail/score__functions.c.o[0m
+[ 26%] [1m[32mLinking C shared library libboccia_interfaces__rosidl_generator_c.so[0m
+[ 26%] Built target boccia_interfaces__rosidl_generator_c
+[ 28%] [1m[34mGenerating C++ introspection for ROS interfaces[0m
+[ 29%] [1m[34mGenerating C type support for eProsima Fast-RTPS[0m
+[ 30%] [1m[34mGenerating C introspection for ROS interfaces[0m
+[ 32%] [1m[34mGenerating C++ type support dispatch for ROS interfaces[0m
+[ 33%] [1m[34mGenerating C type support dispatch for ROS interfaces[0m
+[ 34%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_c.dir/rosidl_typesupport_c/boccia_interfaces/msg/ball__type_support.cpp.o[0m
+[ 36%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_c.dir/rosidl_typesupport_c/boccia_interfaces/msg/ball_array__type_support.cpp.o[0m
+[ 37%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_c.dir/rosidl_typesupport_c/boccia_interfaces/msg/score__type_support.cpp.o[0m
+[ 40%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_c.dir/rosidl_typesupport_c/boccia_interfaces/action/move_ball__type_support.cpp.o[0m
+[ 40%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_c.dir/rosidl_typesupport_c/boccia_interfaces/action/throw_ball__type_support.cpp.o[0m
+[ 41%] [1m[32mLinking CXX shared library libboccia_interfaces__rosidl_typesupport_c.so[0m
+[ 42%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_cpp.dir/rosidl_typesupport_introspection_cpp/boccia_interfaces/msg/detail/ball__type_support.cpp.o[0m
+[ 44%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_cpp.dir/rosidl_typesupport_introspection_cpp/boccia_interfaces/msg/detail/score__type_support.cpp.o[0m
+[ 45%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_cpp.dir/rosidl_typesupport_cpp/boccia_interfaces/msg/ball_array__type_support.cpp.o[0m
+[ 48%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_cpp.dir/rosidl_typesupport_cpp/boccia_interfaces/msg/ball__type_support.cpp.o[0m
+[ 48%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_cpp.dir/rosidl_typesupport_introspection_cpp/boccia_interfaces/action/detail/throw_ball__type_support.cpp.o[0m
+[ 49%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_cpp.dir/rosidl_typesupport_introspection_cpp/boccia_interfaces/msg/detail/ball_array__type_support.cpp.o[0m
+[ 53%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_cpp.dir/rosidl_typesupport_introspection_cpp/boccia_interfaces/action/detail/move_ball__type_support.cpp.o[0m
+[ 53%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_cpp.dir/rosidl_typesupport_cpp/boccia_interfaces/msg/score__type_support.cpp.o[0m
+[ 53%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_cpp.dir/rosidl_typesupport_cpp/boccia_interfaces/action/throw_ball__type_support.cpp.o[0m
+[ 54%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_cpp.dir/rosidl_typesupport_cpp/boccia_interfaces/action/move_ball__type_support.cpp.o[0m
+[ 54%] Built target boccia_interfaces__rosidl_typesupport_c
+[ 57%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_c.dir/rosidl_typesupport_introspection_c/boccia_interfaces/msg/detail/score__type_support.c.o[0m
+[ 58%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_c.dir/rosidl_typesupport_introspection_c/boccia_interfaces/msg/detail/ball_array__type_support.c.o[0m
+[ 58%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_c.dir/rosidl_typesupport_introspection_c/boccia_interfaces/msg/detail/ball__type_support.c.o[0m
+[ 60%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_c.dir/rosidl_typesupport_introspection_c/boccia_interfaces/action/detail/move_ball__type_support.c.o[0m
+[ 61%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_typesupport_introspection_c.dir/rosidl_typesupport_introspection_c/boccia_interfaces/action/detail/throw_ball__type_support.c.o[0m
+[ 62%] [1m[32mLinking C shared library libboccia_interfaces__rosidl_typesupport_introspection_c.so[0m
+[ 62%] Built target boccia_interfaces__rosidl_typesupport_introspection_c
+[ 65%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_c.dir/rosidl_typesupport_fastrtps_c/boccia_interfaces/msg/detail/ball_array__type_support_c.cpp.o[0m
+[ 65%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_c.dir/rosidl_typesupport_fastrtps_c/boccia_interfaces/action/detail/move_ball__type_support_c.cpp.o[0m
+[ 68%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_c.dir/rosidl_typesupport_fastrtps_c/boccia_interfaces/msg/detail/score__type_support_c.cpp.o[0m
+[ 68%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_c.dir/rosidl_typesupport_fastrtps_c/boccia_interfaces/msg/detail/ball__type_support_c.cpp.o[0m
+[ 69%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_c.dir/rosidl_typesupport_fastrtps_c/boccia_interfaces/action/detail/throw_ball__type_support_c.cpp.o[0m
+[ 70%] [1m[32mLinking CXX shared library libboccia_interfaces__rosidl_typesupport_cpp.so[0m
+[ 72%] [1m[32mLinking CXX shared library libboccia_interfaces__rosidl_typesupport_introspection_cpp.so[0m
+[ 72%] Built target boccia_interfaces__rosidl_typesupport_cpp
+[ 72%] Built target boccia_interfaces__rosidl_typesupport_introspection_cpp
+[ 73%] [1m[32mLinking CXX shared library libboccia_interfaces__rosidl_typesupport_fastrtps_c.so[0m
+[ 73%] Built target boccia_interfaces__rosidl_typesupport_fastrtps_c
+[ 74%] [1m[34mGenerating C++ type support for eProsima Fast-RTPS[0m
+[ 76%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_cpp.dir/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/action/detail/dds_fastrtps/throw_ball__type_support.cpp.o[0m
+[ 77%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_cpp.dir/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/msg/detail/dds_fastrtps/ball_array__type_support.cpp.o[0m
+[ 78%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_cpp.dir/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/msg/detail/dds_fastrtps/ball__type_support.cpp.o[0m
+[ 81%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_cpp.dir/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/msg/detail/dds_fastrtps/score__type_support.cpp.o[0m
+[ 81%] [32mBuilding CXX object CMakeFiles/boccia_interfaces__rosidl_typesupport_fastrtps_cpp.dir/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/action/detail/dds_fastrtps/move_ball__type_support.cpp.o[0m
+[ 82%] [1m[32mLinking CXX shared library libboccia_interfaces__rosidl_typesupport_fastrtps_cpp.so[0m
+[ 82%] Built target boccia_interfaces__rosidl_typesupport_fastrtps_cpp
+[ 82%] Built target boccia_interfaces
+[ 84%] [1m[34mGenerating Python code for ROS interfaces[0m
+[ 84%] Built target boccia_interfaces__py
+[ 85%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_py.dir/rosidl_generator_py/boccia_interfaces/msg/_ball_s.c.o[0m
+[ 85%] Built target ament_cmake_python_sync_boccia_interfaces
+[ 86%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_py.dir/rosidl_generator_py/boccia_interfaces/action/_throw_ball_s.c.o[0m
+[ 88%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_py.dir/rosidl_generator_py/boccia_interfaces/msg/_score_s.c.o[0m
+[ 89%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_py.dir/rosidl_generator_py/boccia_interfaces/action/_move_ball_s.c.o[0m
+[ 90%] [32mBuilding C object CMakeFiles/boccia_interfaces__rosidl_generator_py.dir/rosidl_generator_py/boccia_interfaces/msg/_ball_array_s.c.o[0m
+running egg_info
+creating boccia_interfaces.egg-info
+writing boccia_interfaces.egg-info/PKG-INFO
+writing dependency_links to boccia_interfaces.egg-info/dependency_links.txt
+writing top-level names to boccia_interfaces.egg-info/top_level.txt
+writing manifest file 'boccia_interfaces.egg-info/SOURCES.txt'
+[ 92%] [1m[32mLinking C shared library libboccia_interfaces__rosidl_generator_py.so[0m
+reading manifest file 'boccia_interfaces.egg-info/SOURCES.txt'
+writing manifest file 'boccia_interfaces.egg-info/SOURCES.txt'
+[ 92%] Built target ament_cmake_python_build_boccia_interfaces_egg
+[ 92%] Built target boccia_interfaces__rosidl_generator_py
+[ 93%] [32mBuilding C object CMakeFiles/boccia_interfaces_s__rosidl_typesupport_introspection_c.dir/rosidl_generator_py/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_introspection_c.c.o[0m
+[ 94%] [32mBuilding C object CMakeFiles/boccia_interfaces_s__rosidl_typesupport_fastrtps_c.dir/rosidl_generator_py/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_fastrtps_c.c.o[0m
+[ 96%] [32mBuilding C object CMakeFiles/boccia_interfaces_s__rosidl_typesupport_c.dir/rosidl_generator_py/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_c.c.o[0m
+[ 97%] [1m[32mLinking C shared module rosidl_generator_py/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_introspection_c.so[0m
+[ 98%] [1m[32mLinking C shared module rosidl_generator_py/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_fastrtps_c.so[0m
+[ 98%] Built target boccia_interfaces_s__rosidl_typesupport_introspection_c
+[100%] [1m[32mLinking C shared module rosidl_generator_py/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_c.so[0m
+[100%] Built target boccia_interfaces_s__rosidl_typesupport_fastrtps_c
+[100%] Built target boccia_interfaces_s__rosidl_typesupport_c
+-- Install configuration: ""
+-- Execute custom install script
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/ament_index/resource_index/rosidl_interfaces/boccia_interfaces
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Ball.json
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/BallArray.json
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Score.json
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/MoveBall.json
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/ThrowBall.json
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__functions.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__struct.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__type_support.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__functions.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__struct.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__type_support.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/move_ball.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/throw_ball.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/ball.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/ball_array.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__functions.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__struct.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__type_support.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__functions.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__struct.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__type_support.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__functions.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__struct.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__type_support.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/rosidl_generator_c__visibility_control.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/score.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/library_path.sh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/library_path.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__rosidl_typesupport_fastrtps_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__rosidl_typesupport_fastrtps_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__rosidl_typesupport_fastrtps_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__rosidl_typesupport_fastrtps_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__rosidl_typesupport_fastrtps_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/rosidl_typesupport_fastrtps_c__visibility_control.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__rosidl_typesupport_introspection_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__rosidl_typesupport_introspection_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__rosidl_typesupport_introspection_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__rosidl_typesupport_introspection_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__rosidl_typesupport_introspection_c.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/rosidl_typesupport_introspection_c__visibility_control.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__builder.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__struct.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__traits.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__type_support.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__builder.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__struct.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__traits.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__type_support.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/move_ball.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/throw_ball.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/ball.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/ball_array.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__builder.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__struct.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__traits.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__type_support.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__builder.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__struct.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__traits.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__type_support.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__builder.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__struct.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__traits.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__type_support.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/rosidl_generator_cpp__visibility_control.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/score.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__rosidl_typesupport_fastrtps_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__rosidl_typesupport_fastrtps_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__rosidl_typesupport_fastrtps_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__rosidl_typesupport_fastrtps_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__rosidl_typesupport_fastrtps_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/rosidl_typesupport_fastrtps_cpp__visibility_control.h
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/move_ball__rosidl_typesupport_introspection_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/action/detail/throw_ball__rosidl_typesupport_introspection_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball__rosidl_typesupport_introspection_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/ball_array__rosidl_typesupport_introspection_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/include/boccia_interfaces/boccia_interfaces/msg/detail/score__rosidl_typesupport_introspection_cpp.hpp
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/pythonpath.sh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/pythonpath.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_fastrtps_c.so
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_introspection_c.so
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_c.so
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/Cargo.toml
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/build.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/src/action.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/src/action/rmw.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/src/lib.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/src/msg.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/rust/src/msg/rmw.rs
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Ball.idl
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/BallArray.idl
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Score.idl
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/MoveBall.idl
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/ThrowBall.idl
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Ball.msg
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/BallArray.msg
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/msg/Score.msg
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/MoveBall.action
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/action/ThrowBall.action
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/ament_index/resource_index/package_run_dependencies/boccia_interfaces
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/ament_index/resource_index/parent_prefix_path/boccia_interfaces
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/ament_prefix_path.sh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/ament_prefix_path.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/path.sh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/environment/path.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/local_setup.bash
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/local_setup.fish
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/local_setup.sh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/local_setup.zsh
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/local_setup.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/package.dsv
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/ament_index/resource_index/packages/boccia_interfaces
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces-0.1.0-py3.14.egg-info/PKG-INFO
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces-0.1.0-py3.14.egg-info/SOURCES.txt
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces-0.1.0-py3.14.egg-info/dependency_links.txt
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces-0.1.0-py3.14.egg-info/top_level.txt
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/__init__.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_c.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_fastrtps_c.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/_boccia_interfaces_s.ep.rosidl_typesupport_introspection_c.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/__init__.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_move_ball.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_move_ball_s.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_throw_ball.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_throw_ball_s.c
+-- Up-to-date symlink: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_c.so
+-- Up-to-date symlink: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_fastrtps_c.so
+-- Up-to-date symlink: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_introspection_c.so
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/__init__.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball_array.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball_array_s.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball_s.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_score.py
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_score_s.c
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/py.typed
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/rosidl_cmake-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/ament_cmake_export_dependencies-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/ament_cmake_export_include_directories-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/ament_cmake_export_libraries-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/ament_cmake_export_targets-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/rosidl_cmake_export_typesupport_targets-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/rosidl_cmake_export_typesupport_libraries-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/rosidl_cmake_aggregate_target-extras.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfacesConfig.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfacesConfig-version.cmake
+-- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/package.xml
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_generator_c.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_generator_c.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_fastrtps_c.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_fastrtps_c.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_introspection_c.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_introspection_c.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_c.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_c.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_fastrtps_cpp.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_fastrtps_cpp.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_introspection_cpp.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_introspection_cpp.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_cpp.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_typesupport_cpp.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_generator_py.so
+-- Set non-toolchain portion of runtime path of "/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/libboccia_interfaces__rosidl_generator_py.so" to ""
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_generator_cExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_generator_cExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_typesupport_fastrtps_cExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_typesupport_fastrtps_cExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_introspection_cExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_introspection_cExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_cExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_cExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_generator_cppExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_typesupport_fastrtps_cppExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_typesupport_fastrtps_cppExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_introspection_cppExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_introspection_cppExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_cppExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/boccia_interfaces__rosidl_typesupport_cppExport-noconfig.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_generator_pyExport.cmake
+-- Installing: /home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/share/boccia_interfaces/cmake/export_boccia_interfaces__rosidl_generator_pyExport-noconfig.cmake
+Listing '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/__init__.py'...
+Listing '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/__init__.py'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_move_ball.py'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/action/_throw_ball.py'...
+Listing '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/__init__.py'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball.py'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_ball_array.py'...
+Compiling '/home/fukuisakuya/SpicyChickenCurry/install/boccia_interfaces/lib/python3.14/site-packages/boccia_interfaces/msg/_score.py'...

@@ -1,0 +1,24 @@
+running develop
+running egg_info
+creating boccia_perception.egg-info
+writing boccia_perception.egg-info/PKG-INFO
+writing dependency_links to boccia_perception.egg-info/dependency_links.txt
+writing entry points to boccia_perception.egg-info/entry_points.txt
+writing requirements to boccia_perception.egg-info/requires.txt
+writing top-level names to boccia_perception.egg-info/top_level.txt
+writing manifest file 'boccia_perception.egg-info/SOURCES.txt'
+reading manifest file 'boccia_perception.egg-info/SOURCES.txt'
+writing manifest file 'boccia_perception.egg-info/SOURCES.txt'
+running build_ext
+Creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/python3.14/site-packages/boccia-perception.egg-link (link to .)
+Installing ball_detector_node script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+Installing calibrate_camera script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+Installing make_marker script to /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/lib/boccia_perception
+
+Installed /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception
+running symlink_data
+creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/ament_index/resource_index/packages
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/resource/boccia_perception -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/ament_index/resource_index/packages
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/package.xml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception
+creating /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception/config
+symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/boccia_perception/config/ball_detector.yaml -> /home/fukuisakuya/SpicyChickenCurry/install/boccia_perception/share/boccia_perception/config

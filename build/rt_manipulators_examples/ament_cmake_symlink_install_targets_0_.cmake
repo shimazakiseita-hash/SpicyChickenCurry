@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_targets("TARGET_FILES" "/home/fukuisakuya/SpicyChickenCurry/build/rt_manipulators_examples/x7_forward_kinematics" "TARGETS" "x7_forward_kinematics" "DESTINATION" "lib/rt_manipulators_examples")

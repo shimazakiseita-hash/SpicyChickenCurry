@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/rt_manipulators_cpp/ament_cmake_core/rt_manipulators_cppConfig.cmake

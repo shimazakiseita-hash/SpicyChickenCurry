@@ -1,0 +1,20 @@
+package.xml
+setup.cfg
+setup.py
+boccia_manipulation/__init__.py
+boccia_manipulation/make_throw_table.py
+boccia_manipulation/move_ball_server .py
+boccia_manipulation/targeting.py
+boccia_manipulation/throw_math.py
+boccia_manipulation/undertrhow.py
+boccia_manipulation.egg-info/PKG-INFO
+boccia_manipulation.egg-info/SOURCES.txt
+boccia_manipulation.egg-info/dependency_links.txt
+boccia_manipulation.egg-info/entry_points.txt
+boccia_manipulation.egg-info/requires.txt
+boccia_manipulation.egg-info/top_level.txt
+boccia_manipulation.egg-info/zip-safe
+config/move_ball.yaml
+config/moveit_py.yaml
+config/throw_table under .yaml
+resource/boccia_manipulation

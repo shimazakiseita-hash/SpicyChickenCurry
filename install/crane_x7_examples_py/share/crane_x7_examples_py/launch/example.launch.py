@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_examples_py/launch/example.launch.py

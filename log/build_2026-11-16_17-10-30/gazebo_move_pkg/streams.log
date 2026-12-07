@@ -1,0 +1,71 @@
+[0.021s] Invoking command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg
+[0.344s] -- The C compiler identification is GNU 15.2.0
+[0.615s] -- The CXX compiler identification is GNU 15.2.0
+[0.635s] -- Detecting C compiler ABI info
+[0.810s] -- Detecting C compiler ABI info - done
+[0.835s] -- Check for working C compiler: /usr/bin/cc - skipped
+[0.835s] -- Detecting C compile features
+[0.836s] -- Detecting C compile features - done
+[0.855s] -- Detecting CXX compiler ABI info
+[0.986s] -- Detecting CXX compiler ABI info - done
+[1.009s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[1.009s] -- Detecting CXX compile features
+[1.010s] -- Detecting CXX compile features - done
+[1.062s] -- Found ament_cmake: 2.8.8 (/opt/ros/lyrical/share/ament_cmake/cmake)
+[1.569s] -- Override CMake install command with custom implementation using symlinks instead of copying resources
+[1.668s] -- Found rclcpp: 32.0.3 (/opt/ros/lyrical/share/rclcpp/cmake)
+[1.798s] -- Found rosidl_generator_c: 5.2.1 (/opt/ros/lyrical/share/rosidl_generator_c/cmake)
+[1.817s] -- Found rosidl_generator_cpp: 5.2.1 (/opt/ros/lyrical/share/rosidl_generator_cpp/cmake)
+[1.875s] -- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+[1.898s] -- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+[2.102s] -- Found rmw_implementation_cmake: 7.10.2 (/opt/ros/lyrical/share/rmw_implementation_cmake/cmake)
+[2.116s] -- Found rmw_fastrtps_cpp: 9.4.10 (/opt/ros/lyrical/share/rmw_fastrtps_cpp/cmake)
+[2.215s] -- Using RMW implementation 'rmw_fastrtps_cpp' as default
+[2.407s] -- Found moveit_ros_planning_interface: 2.15.2 (/opt/ros/lyrical/share/moveit_ros_planning_interface/cmake)
+[2.553s] -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+[2.677s] -- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+[2.678s] -- Found Threads: TRUE
+[3.353s] -- Found tcb_span: 2.0.3 (/opt/ros/lyrical/share/tcb_span/cmake)
+[3.368s] -- Found rclcpp_lifecycle: 32.0.3 (/opt/ros/lyrical/share/rclcpp_lifecycle/cmake)
+[4.258s] -- Found ament_lint_auto: 0.20.6 (/opt/ros/lyrical/share/ament_lint_auto/cmake)
+[4.411s] -- Added test 'cppcheck' to perform static code analysis on C / C++ code
+[4.412s] -- Configured cppcheck include dirs: $<BUILD_INTERFACE:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg/include>
+[4.412s] -- Configured cppcheck exclude dirs and/or files: 
+[4.413s] -- Added test 'lint_cmake' to check CMake code style
+[4.414s] -- Added test 'uncrustify' to check C / C++ code style
+[4.414s] -- Configured uncrustify additional arguments: 
+[4.415s] -- Added test 'xmllint' to check XML markup files
+[4.417s] -- Configuring done (4.3s)
+[4.458s] -- Generating done (0.0s)
+[4.521s] -- Build files have been written to: /home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg
+[4.534s] Invoked command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg
+[4.535s] Invoking command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg -- -j22 -l22
+[4.623s] [ 50%] [32mBuilding CXX object CMakeFiles/gazebo_move_node.dir/src/gazebo_move_node.cpp.o[0m
+[7.891s] In file included from [01m[K/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg/src/gazebo_move_node.cpp:3[m[K:
+[7.891s] [01m[K/opt/ros/lyrical/include/moveit_ros_planning_interface/moveit/move_group_interface/move_group_interface.h:51:77:[m[K [01;36m[Knote: [m[K‘[01m[K#pragma message: .h header is obsolete. Please use the .hpp header instead.[m[K’
+[7.891s]    51 | #pragma message(".h header is obsolete. Please use the .hpp header instead."[01;36m[K)[m[K
+[7.892s]       |                                                                             [01;36m[K^[m[K
+[13.030s] [100%] [1m[32mLinking CXX executable gazebo_move_node[0m
+[13.434s] [100%] Built target gazebo_move_node
+[13.457s] Invoked command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg -- -j22 -l22
+[13.459s] Invoking command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg
+[13.474s] -- Install configuration: ""
+[13.475s] -- Execute custom install script
+[13.475s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/lib/gazebo_move_pkg/gazebo_move_node
+[13.495s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/ament_index/resource_index/package_run_dependencies/gazebo_move_pkg
+[13.507s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/ament_index/resource_index/parent_prefix_path/gazebo_move_pkg
+[13.521s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/environment/ament_prefix_path.sh
+[13.533s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/environment/ament_prefix_path.dsv
+[13.548s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/environment/path.sh
+[13.565s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/environment/path.dsv
+[13.586s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/local_setup.bash
+[13.606s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/local_setup.fish
+[13.625s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/local_setup.sh
+[13.645s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/local_setup.zsh
+[13.664s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/local_setup.dsv
+[13.675s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/package.dsv
+[13.689s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/ament_index/resource_index/packages/gazebo_move_pkg
+[13.706s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/cmake/gazebo_move_pkgConfig.cmake
+[13.725s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/cmake/gazebo_move_pkgConfig-version.cmake
+[13.746s] -- Symlinking: /home/fukuisakuya/SpicyChickenCurry/install/gazebo_move_pkg/share/gazebo_move_pkg/package.xml
+[13.768s] Invoked command in '/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_examples_py:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_bringup:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/crane_x7_rl:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_manipulation:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_sim:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_perception:/home/fukuisakuya/SpicyChickenCurry/ros2_ws/install/boccia_game:/opt/ros/lyrical DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg

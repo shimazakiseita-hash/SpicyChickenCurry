@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_ros/crane_x7_moveit_config/launch/run_move_group.launch.py

@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_moveit_config/ament_cmake_core/crane_x7_moveit_configConfig-version.cmake

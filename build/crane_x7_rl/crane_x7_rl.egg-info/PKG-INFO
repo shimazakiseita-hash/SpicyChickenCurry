@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: crane_x7_rl
+Version: 0.1.0
+Summary: MuJoCo で学習した方策を CRANE-X7 (Gazebo / 実機) で動かす
+Maintainer: SpicyChickenCurry
+Maintainer-email: shimazakiseita@gmail.com
+License: Apache License 2.0
+Requires-Dist: setuptools
+Dynamic: license
+Dynamic: maintainer
+Dynamic: maintainer-email
+Dynamic: requires-dist
+Dynamic: summary

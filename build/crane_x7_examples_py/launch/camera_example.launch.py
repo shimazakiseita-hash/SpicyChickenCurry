@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_ros/crane_x7_examples_py/launch/camera_example.launch.py

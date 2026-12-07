@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_cmake/rosidl_cmake_aggregate_target-extras.cmake

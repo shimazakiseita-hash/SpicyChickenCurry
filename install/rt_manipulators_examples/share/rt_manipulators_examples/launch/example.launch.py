@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/rt_manipulators_cpp_ros2/rt_manipulators_examples/launch/example.launch.py

@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_targets("TARGET_FILES" "/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_generator_py/boccia_interfaces/boccia_interfaces_s__rosidl_typesupport_fastrtps_c.so" "TARGETS" "boccia_interfaces_s__rosidl_typesupport_fastrtps_c" "DESTINATION" "lib/python3.14/site-packages/boccia_interfaces")

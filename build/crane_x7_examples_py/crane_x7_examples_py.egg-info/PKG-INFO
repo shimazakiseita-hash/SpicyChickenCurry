@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: crane_x7_examples_py
+Version: 5.0.0
+Summary: python examples of CRANE-X7 ROS package
+Maintainer: RT Corporation
+Maintainer-email: shop@rt-net.jp
+License: Apache License 2.0
+Requires-Dist: setuptools
+Dynamic: license
+Dynamic: maintainer
+Dynamic: maintainer-email
+Dynamic: requires-dist
+Dynamic: summary

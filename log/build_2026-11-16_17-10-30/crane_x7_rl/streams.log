@@ -1,0 +1,24 @@
+[1.663s] Invoking command in '/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl': AMENT_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_gazebo:${AMENT_PREFIX_PATH} CMAKE_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_gazebo:${CMAKE_PREFIX_PATH} DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/lib/python3.14/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/build --no-deps symlink_data
+[1.975s] running develop
+[2.150s] running egg_info
+[2.166s] creating crane_x7_rl.egg-info
+[2.166s] writing crane_x7_rl.egg-info/PKG-INFO
+[2.167s] writing dependency_links to crane_x7_rl.egg-info/dependency_links.txt
+[2.167s] writing entry points to crane_x7_rl.egg-info/entry_points.txt
+[2.167s] writing requirements to crane_x7_rl.egg-info/requires.txt
+[2.167s] writing top-level names to crane_x7_rl.egg-info/top_level.txt
+[2.168s] writing manifest file 'crane_x7_rl.egg-info/SOURCES.txt'
+[2.202s] reading manifest file 'crane_x7_rl.egg-info/SOURCES.txt'
+[2.203s] writing manifest file 'crane_x7_rl.egg-info/SOURCES.txt'
+[2.221s] running build_ext
+[2.221s] Creating /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/lib/python3.14/site-packages/crane-x7-rl.egg-link (link to .)
+[2.222s] Installing reach_policy_node script to /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/lib/crane_x7_rl
+[2.222s] 
+[2.223s] Installed /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl
+[2.223s] running symlink_data
+[2.223s] creating /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/share/ament_index/resource_index/packages
+[2.223s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/resource/crane_x7_rl -> /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/share/ament_index/resource_index/packages
+[2.224s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/package.xml -> /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/share/crane_x7_rl
+[2.224s] creating /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/share/crane_x7_rl/launch
+[2.224s] symbolically linking /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/launch/reach_demo.launch.py -> /home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/share/crane_x7_rl/launch
+[2.258s] Invoked command in '/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl' returned '0': AMENT_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_gazebo:${AMENT_PREFIX_PATH} CMAKE_PREFIX_PATH=/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_gazebo:${CMAKE_PREFIX_PATH} DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/fukuisakuya/SpicyChickenCurry/install/crane_x7_rl/lib/python3.14/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/fukuisakuya/SpicyChickenCurry/build/crane_x7_rl/build --no-deps symlink_data

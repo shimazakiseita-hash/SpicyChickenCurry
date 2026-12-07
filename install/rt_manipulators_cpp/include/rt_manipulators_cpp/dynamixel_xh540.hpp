@@ -1,0 +1,1 @@
+/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/rt_manipulators_cpp_ros2/rt_manipulators_lib/include/dynamixel_xh540.hpp
