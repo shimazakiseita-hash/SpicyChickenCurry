@@ -21,7 +21,11 @@ def test_default_scenario():
     assert [b.id for b in balls] == [1, 2, 3, 4]
     assert balls[0].diameter == pytest.approx(0.04)
     assert balls[1].diameter == pytest.approx(0.043)
-    assert balls[0].position.x == pytest.approx(0.73)   # 2026-12-07: コートを 1 m 先まで広げた
+    assert balls[0].position.x == pytest.approx(1.23)
+    assert balls[0].position.z == pytest.approx(-0.7125)
+    assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00])
+    assert all(b.position.y == pytest.approx(-0.35) for b in balls[1:])
+    assert all(b.position.z == pytest.approx(0.0375) for b in balls[1:])
     assert all(b.confidence == 1.0 for b in balls)
 
 

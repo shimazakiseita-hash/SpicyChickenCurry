@@ -9,7 +9,7 @@
   ros2 topic echo /boccia/score
 
 構成:
-  ワールドを court.yaml と camera_extrinsics.yaml から作る (boccia_sim/world.py. コートと、camera:=true なら固定カメラ)
+  机と床のワールドに、court.yaml と camera_extrinsics.yaml からコートと固定カメラを足す
   → crane_x7_gazebo の crane_x7_with_table.launch.py (Gazebo + コントローラ + MoveIt + RViz) をそのワールドで起動
   → 起動を待ってから gazebo_ball_spawner でボールを置く
   → ボールの位置:
@@ -34,6 +34,8 @@ from launch_ros.actions import Node
 
 from boccia_sim.world import make_world
 
+# crane_x7_with_table.launch.py がロボットを置く高さ [m]
+BASE_Z_IN_GAZEBO = 1.015
 CAMERA_TOPIC = 'boccia_camera'   # Gazebo の中のカメラのトピック (world.py)
 
 # 根元の後ろ 0.25 m から前 1.55 m、左右に 0.85 m. 台の上面と摩擦は元の台と同じ.
@@ -74,8 +76,14 @@ def launch_setup(context):
     use_camera = LaunchConfiguration('camera').perform(context).lower() == 'true'
 
     world = os.path.join(tempfile.gettempdir(), f'boccia_world_{os.getpid()}.sdf')
-    sdf = make_world(court, extrinsics, camera=use_camera, camera_topic=CAMERA_TOPIC, rate=5.0)
-    if LaunchConfiguration('wide_table').perform(context).lower() == 'true':
+    sdf = make_world(court, extrinsics, base_z=BASE_Z_IN_GAZEBO, camera=use_camera,
+                     camera_topic=CAMERA_TOPIC, rate=5.0)
+    wide_table = LaunchConfiguration('wide_table').perform(context).lower()
+    if wide_table == 'auto':
+        root = ET.parse(os.path.join(bringup, 'launch', 'table_and_floor.sdf')).getroot()
+        root.find('world').extend(ET.fromstring(sdf).findall('world/model'))
+        sdf = ET.tostring(root, encoding='unicode', xml_declaration=True)
+    elif wide_table == 'true':
         sdf = make_wide_world(sdf)
     with open(world, 'w') as f:
         f.write(sdf)
@@ -87,10 +95,12 @@ def launch_setup(context):
     spawner = Node(
         package='boccia_sim', executable='gazebo_ball_spawner', output='screen',
         parameters=[{'scenario': LaunchConfiguration('scenario'), 'court_config': court_config,
+                     'base_z_in_gazebo': BASE_Z_IN_GAZEBO,
                      'remove_models': ['']}])   # このワールドには木のブロックが無い
     ball_publisher = Node(
         package='boccia_sim', executable='gazebo_ball_publisher', output='screen',
         parameters=[{'court_config': court_config, 'use_sim_time': True,
+                     'base_z_in_gazebo': BASE_Z_IN_GAZEBO,
                      'topic': '/boccia/balls_truth' if use_camera else '/boccia/balls'}])
     core = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
@@ -98,7 +108,7 @@ def launch_setup(context):
     # 人の代わりにボールを置く (ロボット vs 人の試合を試すとき. match_gui の図をクリック)
     human = Node(
         package='boccia_sim', executable='gazebo_human_thrower', output='screen',
-        parameters=[{'court_config': court_config}])
+        parameters=[{'court_config': court_config, 'base_z_in_gazebo': BASE_Z_IN_GAZEBO}])
     later = [spawner, ball_publisher, core, human]
     camera_nodes = []
 
@@ -147,7 +157,7 @@ def generate_launch_description():
             'camera', default_value='false',
             description='true: Gazebo の固定カメラの画像からボールを検出する / false: 本当の位置を使う'),
         DeclareLaunchArgument(
-            'wide_table', default_value='true',
-            description='true: 転がし用の広い台を使う / false: 元の台を使う'),
+            'wide_table', default_value='auto', choices=['auto', 'true', 'false'],
+            description='auto: 机と床 / true: 転がし用の広い台 / false: 元の台'),
         OpaqueFunction(function=launch_setup),
     ])

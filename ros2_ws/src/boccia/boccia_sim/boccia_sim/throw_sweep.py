@@ -10,10 +10,10 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   speed, release_tilt, lead, repeat      … 条件
   actual_release_tilt                    … 指が実際に開き始めた角度 (サーバが joint_states から測る)
   predicted_x, predicted_y               … 離した瞬間の位置・速度から計算した落下位置
-  landing_x, landing_y                   … Gazebo でボールが最初に台に触れた位置
+  landing_x, landing_y                   … Gazebo でボールが最初に床に触れた位置
   final_x, final_y                       … 止まった位置
   style, direction                       … 投げ方 (overhand / underhand / roll)、向き [rad]
-  apex_z, release_z                      … 台に触れるまでの最高点と、指が開いたときの高さ [m]
+  apex_z, release_z                      … 床に触れるまでの最高点と、指が開いたときの高さ (どちらも床から [m])
   max_elbow_effort, max_shoulder_effort   … 振っている間の肘と肩の負担の最大値 [Nm]
 狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
 最後に、条件ごとに落下位置の平均・ばらつき (標準偏差)・予想とのずれを表示する.
@@ -82,30 +82,42 @@ class BallTracker:
         self.node.unsubscribe(self.topic)
 
 
-def find_landing(samples, radius, high=0.15, touch=0.005):
-    """一度 high より高く上がった (手に持って振った) あと、最初に台に触れた位置 (x, y)."""
-    lifted = False
-    for _, x, y, z in samples:
-        if z > high:
-            lifted = True
-        elif lifted and z <= radius + touch:
-            return x, y
+def find_landing(samples, release_time, contact_z):
+    """指が開いてから、最初に床に触れた位置 (x, y)."""
+    if release_time is not None:
+        for stamp, x, y, z in samples:
+            if stamp >= release_time and z <= contact_z:
+                return x, y
     return math.nan, math.nan
 
 
-def flight_measurements(samples, release_time, contact_z):
-    """指が開いた時刻に近い高さと、そこから最初に台に触れるまでの記録を返す."""
+def flight_measurements(samples, release_time, surface_z, contact_z):
+    """指が開いたときの高さと、床に触れるまでの最高点を床から測る."""
     if release_time is None or not samples:
         return math.nan, math.nan
-    release_z = min(samples, key=lambda sample: abs(sample[0] - release_time))[3]
-    apex_z = -math.inf
+    release_z = min(samples, key=lambda sample: abs(sample[0] - release_time))[3] - surface_z
+    apex_z = release_z
     for stamp, _, _, z in samples:
         if stamp < release_time:
             continue
-        apex_z = max(apex_z, z)
+        apex_z = max(apex_z, z - surface_z)
         if z <= contact_z:
             return apex_z, release_z
     return math.nan, release_z
+
+
+def find_final_position(samples, ball_center_z, duration=0.2, tolerance=0.005):
+    """最後の duration 秒間に、床の上でほとんど動いていなければ停止位置を返す."""
+    if not samples:
+        return math.nan, math.nan
+    end, x, y, _ = samples[-1]
+    start = end - duration
+    for stamp, px, py, z in reversed(samples):
+        if abs(z - ball_center_z) > tolerance or math.hypot(px - x, py - y) > tolerance:
+            break
+        if stamp <= start:
+            return x, y
+    return math.nan, math.nan
 
 
 def mean_available(values):
@@ -142,7 +154,8 @@ def main():
     court = yaml.safe_load(court_path.read_text())
     supply = court['supply']
     radius = court['ball']['diameter'] / 2
-    contact_z = court['court']['surface_z'] + radius + 0.005
+    surface_z = court['court']['surface_z']
+    contact_z = surface_z + radius + 0.005
     out = Path(args.out or f'throw_sweep_{datetime.now():%Y%m%d_%H%M%S}.csv')
 
     rclpy.init(args=ros_args)
@@ -249,9 +262,9 @@ def main():
                                 default=math.nan)
                 max_shoulder = max((shoulder for _, shoulder in efforts if math.isfinite(shoulder)),
                                    default=math.nan)
-            apex_z, release_z = flight_measurements(samples, release_time, contact_z)
-            land = find_landing(samples, radius)
-            final = samples[-1][1:3] if samples else (math.nan, math.nan)
+            apex_z, release_z = flight_measurements(samples, release_time, surface_z, contact_z)
+            land = find_landing(samples, release_time, contact_z)
+            final = find_final_position(samples, surface_z + radius)
             ok = bool(res and res.success)
             row = [speed, tilt, lead, repeat, ok,
                    res.actual_release_tilt if res else math.nan,

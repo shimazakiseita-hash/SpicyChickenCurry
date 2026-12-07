@@ -66,8 +66,8 @@ class GazeboBallSpawner(Node):
     def remove(self, name):
         return self.gz_service('remove', 'gz.msgs.Entity', f'name: "{name}" type: MODEL')
 
-    def place(self, name, kind, x, y, z, court):
-        """名前 name のボール (kind: jack / red / blue) を base_link の (x, y, z) に置く. 同じ名前があれば置き直す."""
+    def place(self, name, kind, x, y, court, drop_height=0.0):
+        """置き場の中なら机に、それ以外なら床にボールを置く. 同じ名前があれば置き直す."""
         base_z = self.get_parameter('base_z_in_gazebo').value
         # 質量はパラメータで指定がなければ court.yaml の値を使う
         mass = self.get_parameter('mass').value or court['ball']['mass']
@@ -81,12 +81,17 @@ class GazeboBallSpawner(Node):
             fit_speed = 3 * (v_max**4 - v_min**4) / (4 * (v_max**3 - v_min**3))
             decay = 2 * court['ball'].get('rolling_resistance', 0.02) * 9.81 / fit_speed
         r = court['ball']['jack_diameter' if kind == 'jack' else 'diameter'] / 2
+        supply = court['supply_area']
+        on_table = (supply['x_min'] <= x <= supply['x_max']
+                    and supply['y_min'] <= y <= supply['y_max'])
+        surface_z = 0.0 if on_table else court['court']['surface_z']
+        z = surface_z + r + drop_height
         self.remove(name)
         # 接点まわりの慣性 (1.4 × 質量 × 半径²) に減衰率をかける.
         sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
                               rdamp=-decay * 1.4 * mass * r * r,
                               color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない
-        # 台にめり込まないよう 1 mm 浮かせて置く
+        # 面にめり込まないよう 1 mm 浮かせて置く
         req = (f"sdf: '{sdf}' name: \"{name}\" pose: {{position: "
                f"{{x: {x}, y: {y}, z: {z + base_z + 0.001}}}}}")
         return self.gz_service('create', 'gz.msgs.EntityFactory', req)
@@ -108,7 +113,7 @@ class GazeboBallSpawner(Node):
         for i, ball in enumerate(scenario['balls'], start=1):
             kind = ball['type']
             name = f'boccia_ball_{i}_{kind}'
-            ok = self.place(name, kind, ball['x'], ball['y'], ball['z'], court)
+            ok = self.place(name, kind, ball['x'], ball['y'], court)
             self.get_logger().info(f'{name} を ({ball["x"]}, {ball["y"]}) に置きました' if ok
                                    else f'{name} を置けませんでした')
 

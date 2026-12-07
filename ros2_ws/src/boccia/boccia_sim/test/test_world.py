@@ -2,10 +2,15 @@
 
 import math
 import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+import yaml
 
 from boccia_sim.world import make_world
 
-COURT = {'court': {'origin': {'x': 0.15, 'y': -0.25}, 'length': 0.40, 'width': 0.50, 'surface_z': 0.0}}
+BRINGUP = Path(__file__).resolve().parents[2] / 'boccia_bringup'
+COURT = yaml.safe_load((BRINGUP / 'config' / 'court.yaml').read_text())
 EXTRINSICS = {'translation': {'x': 0.35, 'y': 0.01, 'z': 0.80},
               'rotation_rpy': {'roll': 0.0, 'pitch': 1.5708, 'yaw': 0.1}}
 
@@ -19,7 +24,8 @@ def test_court_and_camera_follow_config():
     assert world.get('name') == 'default'          # crane_x7_with_table.launch.py と ball_spawner が使う名前
     models = {m.get('name'): m for m in world.findall('model')}
     x, y, z, *_ = pose(models['boccia_court'])
-    assert (x, y) == (0.35, 0.0) and abs(z - 1.015) < 0.001                  # コートの中心
+    assert (x, y) == (1.50, 0.0)
+    assert z == pytest.approx(1.015 + COURT['court']['surface_z'] + 0.0002)
     assert pose(models['boccia_camera']) == [0.35, 0.01, 1.815, 0.0, 1.5708, 0.1]   # base_link + 取り付け位置
     sensor = models['boccia_camera'].find('link/sensor')
     assert sensor.find('gz_frame_id').text == 'camera_color_optical_frame'
@@ -32,3 +38,22 @@ def test_court_and_camera_follow_config():
 def test_without_camera():
     world = ET.fromstring(make_world(COURT, EXTRINSICS, camera=False)).find('world')
     assert [m.get('name') for m in world.findall('model')] == ['boccia_court']
+
+
+def test_table_and_floor_fit_court_config():
+    world = ET.parse(BRINGUP / 'launch' / 'table_and_floor.sdf').getroot().find('world')
+    assert world.get('name') == 'default'
+    table = world.find("model[@name='boccia_table']")
+    floor = world.find("model[@name='boccia_floor']")
+    tx, ty, tz, *_ = pose(table)
+    fx, fy, fz, *_ = pose(floor)
+    tl, tw, th = map(float, table.findtext('link/collision/geometry/box/size').split())
+    fl, fw, fh = map(float, floor.findtext('link/collision/geometry/box/size').split())
+
+    assert (tx - tl / 2, tx + tl / 2) == pytest.approx((-0.60, 0.10))
+    assert (ty - tw / 2, ty + tw / 2) == pytest.approx((-0.60, 0.60))
+    assert tz + th / 2 == pytest.approx(1.015)
+    assert tz - th / 2 == pytest.approx(fz + fh / 2)
+    assert fz + fh / 2 - 1.015 == pytest.approx(COURT['court']['surface_z'])
+    assert fx + fl / 2 == pytest.approx(3.00)
+    assert (fy - fw / 2, fy + fw / 2) == pytest.approx((-1.50, 1.50))

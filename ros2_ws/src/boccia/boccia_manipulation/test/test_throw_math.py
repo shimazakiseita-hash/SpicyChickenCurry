@@ -36,9 +36,10 @@ def test_invalid_speed():
 
 def test_predict_landing_horizontal_throw():
     # 高さ h から水平に v で投げると、t = sqrt(2h/g) 後に x = v t の位置に落ちる
-    h, v, r = 0.5, 1.0, 0.03
-    x, y = predict_landing((0.0, 0.0, h + r), (v, 0.0, 0.0), radius=r)
-    assert x == pytest.approx(v * math.sqrt(2 * h / 9.81))
+    surface_z, z, v, r = -0.75, 0.5, 1.0, 0.0375
+    h = z - (surface_z + r)
+    x, y = predict_landing((0.10, 0.0, z), (v, 0.0, 0.0), radius=r, surface_z=surface_z)
+    assert x == pytest.approx(0.10 + v * math.sqrt(2 * h / 9.81))
     assert y == pytest.approx(0.0)
 
 

@@ -314,8 +314,10 @@ class MoveBallServer(Node):
         """台の上面を障害物として MoveIt に教える (台を突き抜ける計画をさせない)."""
         # 上面を table_surface_z より少し下にする. ロボットの根元と重なって「衝突中」にならないように、
         # また置くときにボールを台に押し付ける (release_clearance) 分、手に付けたボールがめり込めるように
-        z = self.p['table_surface_z'] - 0.05 - 0.015
-        self.set_box('boccia_table', (0.0, 0.0, z), (2.0, 2.0, 0.1))
+        top = self.p['table_surface_z'] - 0.015
+        bottom = self.court['court']['surface_z']
+        height = max(top - bottom, 0.1)
+        self.set_box('boccia_table', (-0.25, 0.0, top - height / 2), (0.70, 1.20, height))
 
     def set_court_keepout(self, add):
         """コートの上の低い空間 (ボールがある高さ) を立ち入り禁止にする / 解除する.
@@ -326,6 +328,9 @@ class MoveBallServer(Node):
         c = self.court['court']
         if c['yaw'] != 0.0:
             raise MotionError('court.yaml の yaw が 0 以外の場合はまだ対応していません')
+        # 床のコートでは、机の前から床までの空間を空けておく.
+        if c['surface_z'] < self.p['table_surface_z']:
+            return
         h = self.p['keepout_height']
         center = (c['origin']['x'] + c['length'] / 2, c['origin']['y'] + c['width'] / 2,
                   c['surface_z'] + h / 2)
@@ -1115,7 +1120,7 @@ class MoveBallServer(Node):
                 time.sleep(0.3)   # joint_states が届くのを少し待つ
                 result.actual_release_tilt = self.measured_release_tilt(commanded)
             result.predicted_landing.x, result.predicted_landing.y = predicted
-            result.predicted_landing.z = diameter / 2 + (surface if roll else 0.0)
+            result.predicted_landing.z = self.court['court']['surface_z'] + diameter / 2
 
             if roll:
                 # コントローラが完了を返したあとも関節が動くと、次の軌道の開始位置がずれる

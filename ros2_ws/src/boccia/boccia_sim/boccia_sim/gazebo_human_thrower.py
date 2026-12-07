@@ -18,7 +18,7 @@ class GazeboHumanThrower(GazeboBallSpawner):
 
     def __init__(self):
         super().__init__('gazebo_human_thrower')
-        self.declare_parameter('drop_height', 0.03)   # ボールの下が台からこの高さになるように置いて落とす [m]
+        self.declare_parameter('drop_height', 0.03)   # ボールの下が床や机からこの高さになるように置いて落とす [m]
         with open(self.get_parameter('court_config').value) as f:
             self.court = yaml.safe_load(f)
         self.kind = 'blue' if self.court['team_color'] == 'red' else 'red'
@@ -29,9 +29,8 @@ class GazeboHumanThrower(GazeboBallSpawner):
     def on_point(self, msg: PointStamped):
         self.count += 1
         name = f'boccia_ball_{self.count}_{self.kind}'
-        r = self.court['ball']['diameter'] / 2
-        ok = self.place(name, self.kind, msg.point.x, msg.point.y, r + self.get_parameter('drop_height').value,
-                        self.court)
+        ok = self.place(name, self.kind, msg.point.x, msg.point.y, self.court,
+                        drop_height=self.get_parameter('drop_height').value)
         self.get_logger().info(f'{name} を ({msg.point.x:.3f}, {msg.point.y:.3f}) に置きました' if ok
                                else f'{name} を置けませんでした')
 
