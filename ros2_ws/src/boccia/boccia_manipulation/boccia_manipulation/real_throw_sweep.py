@@ -59,6 +59,8 @@ def main():
     parser.add_argument('--ball-x', type=float, default=None, help='ボールを置く位置 (省略すると court.yaml の supply)')
     parser.add_argument('--ball-y', type=float, default=None)
     parser.add_argument('--out', default='')
+    parser.add_argument('--manual', action='store_true',
+                        help='止まった位置をカメラで見に行かず、巻き尺で測って入力する (床のコートを見る姿勢がまだ無いとき)')
     args, ros_args = parser.parse_known_args()
     roll = args.style == 'roll'
     pendulum = args.style == 'pendulum'
@@ -89,7 +91,7 @@ def main():
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     throw = ActionClient(node, ThrowBall, '/boccia/throw_ball')
     look = node.create_client(Trigger, '/boccia/look')
-    if not throw.wait_for_server(timeout_sec=30.0) or not look.wait_for_service(timeout_sec=30.0):
+    if not throw.wait_for_server(timeout_sec=30.0) or (not args.manual and not look.wait_for_service(timeout_sec=30.0)):
         raise SystemExit('/boccia/throw_ball と /boccia/look が見つかりません (real.launch.py を起動してください)')
 
     def spin_until(future, timeout):
@@ -121,6 +123,13 @@ def main():
                 status, message = 'throw_failed', '投球を断られました'
             elif not res.success:
                 status, message = 'throw_failed', res.message
+            elif args.manual:
+                message = res.message
+                text = input('  止まった位置を、根元から x (前) y (左) [m] で入力 (例: 1.05 -0.03。測れなければ Enter): ').split()
+                if len(text) == 2:
+                    status, final = 'ok', (float(text[0]), float(text[1]))
+                else:
+                    status = 'not_found'
             else:
                 message = res.message
                 time.sleep(args.settle)

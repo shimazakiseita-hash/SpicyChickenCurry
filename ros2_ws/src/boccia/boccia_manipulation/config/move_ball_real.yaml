@@ -33,3 +33,8 @@ move_ball_server:
     # 実機で測った狙いの表。real_throw_sweep → make_throw_table で作る
     # 表が無ければ aim は断られる
     throw_table: 'throw_table_real.yaml'
+
+    # 下投げ (テイクバック) とサイドスローの加速. Gazebo の既定 (40) は実機には強すぎるので、ゆるくする (2026-12-07)
+    # 加速がゆるいと、テイクバックの範囲で出せる速さの上限が下がる (下投げ: 約 2.5 rad/s、サイドスロー: 約 2.4 rad/s)
+    pendulum_accel: 8.0
+    sidearm_accel: 5.0
