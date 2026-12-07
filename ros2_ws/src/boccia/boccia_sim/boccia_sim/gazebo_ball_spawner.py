@@ -4,13 +4,9 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
 ワールドに最初からある木のブロック (wood_cube_5cm) はボールの位置と重なるので取り除く.
 もう一度実行すると、前に置いたボールを消してから置き直す.
 
-注意: Gazebo の球には転がり抵抗が無い (SDF の velocity_decay も今の Gazebo では効かない).
-そのままでは少し押しただけで止まらずに転がり続けるので、代わりに Hydrodynamics プラグイン
-(本来は水中ロボット用) で、ボールの回転に比例する抵抗をかけている (rolling_decay).
-転がるボールは回転が遅くなることで止まる. 並進 (飛んでいる間の動き) には抵抗をかけない
-(並進にかけると、ボールが回ったときに空中でも空気抵抗のように効き、落ちるのが遅くなる).
-本物の転がり抵抗とは性質が違う近似なので、段階 2 で転がる距離を扱うときは、
-実物のコートで測った転がり方に合うように値を調整すること.
+Gazebo の球の設定だけでは、接地中に回転と逆向きの一定の抵抗トルクをかけられない.
+Hydrodynamics プラグインで回転の速さに比例する抵抗をかけ、止まるまでの距離を近づける.
+並進には抵抗をかけない.
 
   ros2 run boccia_sim gazebo_ball_spawner --ros-args \
     -p scenario:=<scenario.yaml> -p court_config:=<court.yaml>
@@ -21,13 +17,8 @@ crane_x7_gazebo の crane_x7_with_table.launch.py を起動した状態で使う
   base_z_in_gazebo: Gazebo のワールド座標で見た base_link の高さ (crane_x7_with_table の -z)
   remove_models:    取り除くモデル名のリスト
   mass, friction:   ボールの質量 [kg] (0 なら court.yaml の値) と摩擦係数
-  rolling_decay:    転がる速さが 1 秒あたりどれだけの割合で減るか [1/s] (上の注意を参照).
-                    転がるボールは、だいたい 速さ / rolling_decay [m] 転がって止まる (8 なら 0.5 m/s で約 6 cm).
-                    本物の転がり抵抗は重さに比例するので、重さ・大きさが変わっても止まり方が同じになるように、
-                    回転の抵抗 = rolling_decay × (台との接点まわりの慣性モーメント 1.4 × 質量 × 半径^2) としている.
-                    (前は「回転の抵抗 = 1.0 × 半径^2」で重さを考えておらず、210 g のボールが 90 g の 2 倍以上転がった.
-                     8 は、その前の 60 mm・90 g のボールと同じ止まり方になる値)
-                    実物のミニボッチャのボールは柔らかくてほとんど転がらないので、実物で測って合わせること
+  rolling_decay:    明示したときだけ使う回転の減衰率 [1/s]. 0 なら抵抗をかけない.
+                    指定しないときは court.yaml の rolling_resistance から計算する.
 """
 
 import subprocess
@@ -35,6 +26,7 @@ import subprocess
 import rclpy
 import yaml
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 
 COLORS = {'jack': '0.95 0.95 0.95 1', 'red': '0.85 0.1 0.1 1', 'blue': '0.1 0.2 0.85 1'}
 
@@ -60,7 +52,7 @@ class GazeboBallSpawner(Node):
         for name, default in [
             ('scenario', ''), ('court_config', ''), ('world', 'default'),
             ('base_z_in_gazebo', 1.015), ('remove_models', ['wood_cube_5cm']),
-            ('mass', 0.0), ('friction', 1.0), ('rolling_decay', 8.0),
+            ('mass', 0.0), ('friction', 1.0), ('rolling_decay', Parameter.Type.DOUBLE),
         ]:
             self.declare_parameter(name, default)
 
@@ -80,9 +72,17 @@ class GazeboBallSpawner(Node):
         # 質量はパラメータで指定がなければ court.yaml の値を使う
         mass = self.get_parameter('mass').value or court['ball']['mass']
         mu = self.get_parameter('friction').value
-        decay = self.get_parameter('rolling_decay').value
+        decay = self.get_parameter_or('rolling_decay').value
+        if decay is None:
+            # 距離 v / decay と v² / (2 × μ_r × g) の差 [m] の二乗を、
+            # 0.3〜1.5 m/s で積分して最小にする. 1 / decay は v² と v³ の積分の比から求める.
+            # 目標の距離に対する誤差は、0.3 m/s で約 +277%、1.5 m/s で約 -25%.
+            v_min, v_max = 0.3, 1.5
+            fit_speed = 3 * (v_max**4 - v_min**4) / (4 * (v_max**3 - v_min**3))
+            decay = 2 * court['ball'].get('rolling_resistance', 0.02) * 9.81 / fit_speed
         r = court['ball']['jack_diameter' if kind == 'jack' else 'diameter'] / 2
         self.remove(name)
+        # 接点まわりの慣性 (1.4 × 質量 × 半径²) に減衰率をかける.
         sdf = BALL_SDF.format(name=name, mass=mass, i=0.4 * mass * r * r, r=r, mu=mu,
                               rdamp=-decay * 1.4 * mass * r * r,
                               color=COLORS[kind]).replace('\n', '')  # 文字列内に改行は使えない

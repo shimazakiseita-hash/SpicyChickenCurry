@@ -4,13 +4,14 @@ import inspect
 import sys
 from pathlib import Path
 
+import mujoco
 import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'mujoco'))
 from envs.boccia_strategy import (  # noqa: E402
-    BALLS_PER_SIDE, BLUE, JACK, OBS_SIZE, RED, BocciaStrategyEnv, ThrowModel, next_thrower,
+    BALLS_PER_SIDE, BLUE, JACK, OBS_SIZE, RED, SETTLE_SPEED, BocciaStrategyEnv, ThrowModel, next_thrower,
 )
 
 
@@ -49,6 +50,22 @@ def test_same_seed():
     assert first[1:] == again[1:]
 
 
+@pytest.mark.parametrize('v', [0.3, 0.9, 1.5])
+def test_rolling_stop_distance(v):
+    env = BocciaStrategyEnv()
+    radius = env.court['radius']
+    env.set_ball(1, (0.0, 0.0, radius), (v, 0.0, 0.0))
+    env.data.qvel[10] = v / radius  # すべらずに転がるように、初めから回しておく
+    deceleration = env.court['rolling_resistance'] * abs(env.model.opt.gravity[2])
+    stop_time = v / deceleration
+    # MuJoCo では止まる直前にゆっくり減速するので、静止するまで余分に待つ.
+    steps = int((stop_time + 5.0) / env.model.opt.timestep)
+    mujoco.mj_step(env.model, env.data, nstep=steps)
+
+    assert np.max(np.abs(env.data.qvel[6:12])) < SETTLE_SPEED
+    assert env.ball_pos(1)[0] == pytest.approx(v**2 / (2 * deceleration), rel=0.15)
+
+
 def test_landing_does_not_overlap(monkeypatch):
     env = BocciaStrategyEnv(robot_first=True)
     env.reset(seed=42)
@@ -57,7 +74,7 @@ def test_landing_does_not_overlap(monkeypatch):
     env.thrown[BLUE].append(4)
     monkeypatch.setattr(env, 'settle', lambda: None)
 
-    env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(sigma=0.0, short_prob=0.0))
+    env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(roll=0.06, sigma=0.0, short_prob=0.0))
     pos = env.ball_pos(1)[:2]
     assert pos[0] == pytest.approx(0.25)
     for other in (JACK, 4):
@@ -72,7 +89,7 @@ def test_landing_blocked_at_front_edge(monkeypatch):
     env.set_ball(JACK, (edge + 0.07, 0.0, env.court['jack_radius']))
     monkeypatch.setattr(env, 'settle', lambda: None)
 
-    env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(sigma=0.0, short_prob=0.0))
+    env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(roll=0.06, sigma=0.0, short_prob=0.0))
     assert env.left(RED) == BALLS_PER_SIDE - 1
     assert env.team_positions(RED) == []
 

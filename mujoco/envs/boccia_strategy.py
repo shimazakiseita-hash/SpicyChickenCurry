@@ -41,7 +41,7 @@ MAX_SETTLE_TIME = 4.0      # 1 球ごとに計算する最大の時間 [s]
 class ThrowModel:
     """投げのばらつき. 狙った位置に止まるように、roll [m] 手前に落として転がす."""
 
-    roll: float = 0.06             # 落ちてから止まるまでに転がる距離 (Gazebo で 3〜8 cm)
+    roll: float = 0.30             # 落ちてから止まるまでの距離の目安 (T12 の投げ方に合わせた値)
     sigma: float = 0.008           # 止まる位置のばらつき (標準偏差) [m]
     short_prob: float = 0.3        # 「手前に落ちる」が起きる確率 (Gazebo の 75 mm: 3 回に 1 回)
     short: float = 0.045           # そのときに手前にずれる距離 [m]
@@ -61,30 +61,42 @@ def load_court(path=COURT_YAML):
         'radius': c['ball']['diameter'] / 2,
         'jack_radius': c['ball']['jack_diameter'] / 2,
         'mass': c['ball']['mass'],
+        'rolling_resistance': c['ball'].get('rolling_resistance', 0.02),
     }
 
 
 def build_model(court, rolling_friction):
     """台 (z = 0 の平面) とボール 7 個の MuJoCo モデル. 使わないボールはコートの外の遠くに置いておく."""
     r, rj, m = court['radius'], court['jack_radius'], court['mass']
+    resistance = court.get('rolling_resistance', 0.02)
+    table_friction = resistance * r if rolling_friction is None else rolling_friction
+    contacts = []
     balls = []
     for i in range(1 + 2 * BALLS_PER_SIDE):
         radius = rj if i == 0 else r
+        friction = rolling_friction
+        if friction is None:
+            friction = resistance * radius
+            # 接点まわりの慣性は 1.4 × 質量 × 半径². 台の接点でだけ
+            # トルクを 1.4 倍にして、減速を μ_r × g に合わせる.
+            contacts.append(f'<pair geom1="table" geom2="ball{i}" condim="6" '
+                            f'friction="0.6 0.6 0.005 {1.4 * friction} {1.4 * friction}"/>')
         rgba = ['1 1 1 1', '0.85 0.1 0.1 1', '0.1 0.2 0.85 1'][0 if i == 0 else (1 if i <= BALLS_PER_SIDE else 2)]
         balls.append(f'''
     <body name="ball{i}" pos="{3 + i * 0.2} 3 {radius}">
       <freejoint/>
-      <geom type="sphere" size="{radius}" mass="{m}" rgba="{rgba}" condim="6"
-            friction="0.6 0.005 {rolling_friction}"/>
+      <geom name="ball{i}" type="sphere" size="{radius}" mass="{m}" rgba="{rgba}" condim="6"
+            friction="0.6 0.005 {friction}"/>
     </body>''')
     return f'''
 <mujoco model="boccia_strategy">
   <!-- cone="elliptic": 摩擦がどの向きにも同じになる (初期設定の pyramidal だと、斜めに転がすと横に曲がった) -->
   <option timestep="{TIMESTEP}" gravity="0 0 -9.81" cone="elliptic"/>
   <worldbody>
-    <geom name="table" type="plane" size="5 5 0.1" condim="6" friction="0.6 0.005 {rolling_friction}"/>
+    <geom name="table" type="plane" size="5 5 0.1" condim="6" friction="0.6 0.005 {table_friction}"/>
     {''.join(balls)}
   </worldbody>
+  <contact>{''.join(contacts)}</contact>
 </mujoco>'''
 
 
@@ -147,7 +159,7 @@ class BocciaStrategyEnv(gym.Env):
     metadata = {'render_modes': []}
 
     def __init__(self, robot_throw=ROBOT_THROW, human_throw=HUMAN_THROW, shaping=False,
-                 rolling_friction=0.01, court=None, seed=None, opponent='mixed',
+                 rolling_friction=None, court=None, seed=None, opponent='mixed',
                  robot_first=None, tie_tolerance=0.015):
         self.court = court or load_court()
         self.robot_throw, self.human_throw = robot_throw, human_throw

@@ -39,6 +39,8 @@ boccia_bringup/launch/manipulation.launch.py から起動すること.
 """
 
 import collections
+import copy
+import math
 import os
 import threading
 import time
@@ -71,7 +73,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from boccia_manipulation import targeting
 from boccia_manipulation.look import Seen, merge_sightings
-from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, TILT_JOINT, ThrowStyle,
+from boccia_manipulation.throw_math import (ELBOW_JOINT, GRAVITY, PAN_JOINT, TILT_JOINT, ThrowStyle,
                                             plan_swing, predict_landing, throw_joint_angles)
 
 # グリッパーを真下に向ける姿勢 (roll, pitch) [deg]. yaw (真下を向いたままの回転) は場面ごとに選ぶ.
@@ -109,10 +111,38 @@ IK_MAX_STEP = 0.02
 IK_DAMPING = 0.05
 # 関節の可動範囲の端から、これだけ内側までしか使わない [rad]
 JOINT_LIMIT_MARGIN = 0.02
+# 閉じた指先は手先リンクから最大 84 mm 下に出る
+FINGER_TIP_DEPTH = 0.084
 
 
 class MotionError(Exception):
     """計画または実行に失敗した."""
+
+
+def plan_roll(speed, accel, release_after):
+    """送り出しの (時刻 [s], 距離 [m], 速さ [m/s]) と、離す時刻・距離を返す."""
+    if not all(math.isfinite(v) and v > 0.0 for v in (speed, accel)):
+        raise MotionError('転がす速さと加速度は正の値にしてください')
+    if not math.isfinite(release_after) or release_after < 0.0:
+        raise MotionError('一定の速さで進む距離は 0 以上にしてください')
+
+    t_acc = speed / accel
+    d_acc = speed * t_acc / 2
+    t_cruise = release_after / speed
+    release_time = t_acc + t_cruise
+    release_distance = d_acc + release_after
+    points = [(0.0, 0.0, 0.0)]
+    # 加速・一定速・減速の境目を含め、各区間を 10 ms 以下に分ける
+    phases = [(0.0, 0.0, 0.0, accel, t_acc),
+              (t_acc, d_acc, speed, 0.0, t_cruise),
+              (release_time, release_distance, speed, -accel, t_acc)]
+    for t0, d0, v0, a, duration in phases:
+        count = math.ceil(duration / 0.01)
+        for i in range(1, count + 1):
+            t = duration * (i / count)
+            points.append((t0 + t, d0 + (v0 + a * t / 2) * t, v0 + a * t))
+    points[-1] = (release_time + t_acc, release_distance + d_acc, 0.0)
+    return points, release_time, release_distance
 
 
 def normalize_yaw_deg(yaw):
@@ -154,6 +184,8 @@ class MoveBallServer(Node):
             ('court_config', ''), ('keepout_height', 0.07),
             # 投球: 振りの角加速度 [rad/s^2]、振り始めの時刻をどれだけ先にするか [s]
             ('swing_accel', 5.0), ('swing_start_delay', 0.3),
+            ('roll_start_reach', 0.20), ('roll_clearance', 0.01),
+            ('roll_accel', 3.0), ('roll_release_after', 0.03),
             # 投げるときの手首 [rad]. 手首を前に 90° 曲げて (throw_bend) 指先を投げる向きに向け、
             # 手のひらがボールを後ろから押すようにする. 指が上向きのままだとボールが手のひらに
             # 乗ったまま離れない. さらに 90° 回して (throw_wrist) 指が左右に開くようにする
@@ -202,6 +234,8 @@ class MoveBallServer(Node):
             self.p['arm_group']).active_joint_model_bounds
         self.joint_min = np.array([b[0].min_position for b in bounds])   # 本当の可動範囲
         self.joint_max = np.array([b[0].max_position for b in bounds])
+        self.joint_speed = np.array([b[0].max_velocity if b[0].velocity_bounded else np.inf
+                                     for b in bounds])
         self.joint_low = self.joint_min + JOINT_LIMIT_MARGIN
         self.joint_high = self.joint_max - JOINT_LIMIT_MARGIN
         self.yaw = DEFAULT_YAW_DEG   # 今の手首の向き [deg] (ee_pose / solve_ik_near が使う)
@@ -405,7 +439,7 @@ class MoveBallServer(Node):
         self.arm.set_goal_state(robot_state=state)
         self.run(self.arm, params or self.short_params, what, self.p['arm_group'])
 
-    def solve_ik_near(self, state, start, target_pos):
+    def solve_ik_near(self, state, start, target_pos, pos_tolerance=IK_POS_TOLERANCE):
         """手先を target_pos・真下向きにする関節角を、start から少しずつ動かして探す.
 
         減衰最小二乗法 (dq = J^T (J J^T + λ^2 I)^-1 e) を繰り返す. 関節角の変化が最小になる
@@ -420,7 +454,7 @@ class MoveBallServer(Node):
             tf = state.get_global_link_transform(ee)
             pos_err = target_pos - tf[:3, 3]
             rot_err = (target_rot * Rotation.from_matrix(tf[:3, :3]).inv()).as_rotvec()
-            if np.linalg.norm(pos_err) < IK_POS_TOLERANCE and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE:
+            if np.linalg.norm(pos_err) < pos_tolerance and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE:
                 return q
             err = np.concatenate([pos_err, rot_err])
             err *= min(1.0, IK_MAX_STEP / np.linalg.norm(err))   # 1 回に大きく動きすぎない
@@ -800,8 +834,6 @@ class MoveBallServer(Node):
         names, _ = self.arm_joints(direction, 0.0)
         traj = JointTrajectory()
         traj.joint_names = list(names)
-        start = self.now_s() + self.p['swing_start_delay']   # 少し先の時刻から始めて、離す時刻を決めやすくする
-        traj.header.stamp = Time(nanoseconds=int(start * 1e9)).to_msg()
         for t, tilt, vel in plan.points:
             _, q = self.arm_joints(direction, tilt)
             v = np.zeros(len(names))
@@ -811,11 +843,59 @@ class MoveBallServer(Node):
             traj.points.append(JointTrajectoryPoint(
                 positions=q.tolist(), velocities=v.tolist(),
                 time_from_start=Duration(sec=sec, nanosec=int((t - sec) * 1e9))))
-        goal = FollowJointTrajectory.Goal(trajectory=traj)
+        return self.send_throw_trajectory(traj)
+
+    def send_throw_trajectory(self, traj):
         if not self.arm_client.wait_for_server(timeout_sec=5.0):
             raise MotionError('アームのコントローラに接続できません')
-        future = self.arm_client.send_goal_async(goal)
-        return start, future
+        stamp = Time(nanoseconds=int((self.now_s() + self.p['swing_start_delay']) * 1e9))
+        traj.header.stamp = stamp.to_msg()
+        future = self.arm_client.send_goal_async(FollowJointTrajectory.Goal(trajectory=traj))
+        return stamp.nanoseconds * 1e-9, future
+
+    def prepare_roll(self, origin, axis, points):
+        """構えの姿勢と、送り出しの軌道を動く前に確かめる."""
+        group = self.p['arm_group']
+        names = self.moveit.get_robot_model().get_joint_model_group(group).active_joint_model_names
+        traj = JointTrajectory(joint_names=list(names))
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            state = copy.copy(scene.current_state)
+            q = np.asarray(state.get_joint_group_positions(group))
+            for t, distance, speed in points:
+                previous = q
+                q = self.solve_ik_near(state, q, origin + axis * distance, pos_tolerance=1e-6)
+                if q is None:
+                    raise MotionError(f'送り出しの関節角が見つかりません ({distance:.3f} m)')
+                if scene.is_state_colliding(robot_state=state, joint_model_group_name=group,
+                                            verbose=False):
+                    raise MotionError(f'送り出しの途中で他のボールなどに当たります ({distance:.3f} m)')
+                jac = state.get_jacobian(group, np.zeros(3))
+                v = np.linalg.lstsq(jac, np.r_[axis * speed, np.zeros(3)], rcond=None)[0]
+                stamp = round(t * 1e9)
+                peak = np.abs(v)
+                if t == 0.0:
+                    start_state = copy.copy(state)
+                else:
+                    dt = (stamp - last_stamp) * 1e-9
+                    if dt <= 0.0:
+                        raise MotionError('送り出しの軌道の時刻が近すぎます')
+                    # コントローラの 3 次補間で、点と点の間の関節速度も確かめる
+                    average = (q - previous) / dt
+                    a = 3 * (last_v + v - 2 * average)
+                    b = 2 * (3 * average - 2 * last_v - v)
+                    u = np.divide(-b, 2 * a, out=np.zeros_like(a), where=a != 0).clip(0, 1)
+                    peak = np.maximum(peak, np.abs(last_v + u * (b + u * a)))
+                if np.any(peak > self.joint_speed):
+                    raise MotionError('送り出しで関節の速さが限界を超えます (速さを下げてください)')
+                last_stamp, last_v = stamp, v
+                sec, nanosec = divmod(stamp, 10**9)
+                traj.points.append(JointTrajectoryPoint(
+                    positions=q.tolist(), velocities=v.tolist(),
+                    time_from_start=Duration(sec=sec, nanosec=nanosec)))
+        self.arm.set_start_state_to_current_state()
+        self.arm.set_goal_state(robot_state=start_state)
+        self.run(self.arm, self.short_params, '転がす高さへの下降', group)
+        return traj
 
     def cancel_late_swing(self, sent):
         try:
@@ -850,8 +930,10 @@ class MoveBallServer(Node):
             entries = targeting.load_table(path)
         except FileNotFoundError:
             return f'狙うための表 {path} がありません (実機なら real_throw_sweep で測って作る)'
-        styles = {ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
-                  ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',)}.get(goal.style, targeting.STYLES)
+        style_ids = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
+                     'underhand': ThrowBall.Goal.STYLE_UNDERHAND,
+                     'roll': ThrowBall.Goal.STYLE_ROLL}
+        styles = tuple(name for name, value in style_ids.items() if value == goal.style) or targeting.STYLES
         if not [e for e in entries if e.style in styles]:
             return f'狙うための表 {path} に{"・".join(styles)}の記録がありません (README の「狙って投げる」)'
         chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles)
@@ -860,8 +942,7 @@ class MoveBallServer(Node):
             distance = np.hypot(goal.target.x, goal.target.y)
             return (f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) は根元から {distance:.3f} m で、'
                     f'表の届く範囲 {lo:.3f}〜{hi:.3f} m の外です')
-        result.style = (ThrowBall.Goal.STYLE_UNDERHAND if chosen.style == 'underhand'
-                        else ThrowBall.Goal.STYLE_OVERHAND)
+        result.style = style_ids[chosen.style]
         result.direction, result.swing_speed = chosen.direction, chosen.speed
         result.release_tilt, result.expected_spread = chosen.release_tilt, chosen.spread
         return None
@@ -891,33 +972,60 @@ class MoveBallServer(Node):
             result.style, result.direction = goal.style, goal.direction
             result.swing_speed, result.release_tilt = goal.swing_speed, goal.release_tilt
         # ここから下は result に入れた投げ方を使う
+        roll = result.style == ThrowBall.Goal.STYLE_ROLL
+        if roll:
+            result.release_tilt = 0.0
         direction, speed, release_tilt = result.direction, result.swing_speed, result.release_tilt
         underhand = result.style == ThrowBall.Goal.STYLE_UNDERHAND
         aimed = f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) を狙う, ' if goal.aim else ''
+        motion = (f'速さ {speed:.2f} m/s [転がし]' if roll else
+                  f'速さ {speed:.2f} rad/s 離す角度 {release_tilt:+.3f} rad '
+                  f'[{"下投げ" if underhand else "上投げ"}]')
         self.get_logger().info(
-            f'投球: {aimed}ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(direction):.1f}° '
-            f'速さ {speed:.2f} rad/s 離す角度 {release_tilt:+.3f} rad '
-            f'[{"下投げ" if underhand else "上投げ"}]')
+            f'投球: {aimed}ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(direction):.1f}° {motion}')
         stage = self.stage_reporter(goal_handle, ThrowBall.Feedback)
         p = self.p
-        self.style = self.throw_style(result.style)
         obstacles = list(goal.obstacles)
         names, diameter = self.add_obstacles(goal.ball, obstacles)
         try:
             stage('check')
-            # 下投げは「減速し始め = 離れる瞬間」なので、離す角度から先の一定速の区間を作らない
-            plan = plan_swing(speed, release_tilt, p['swing_accel'],
-                              margin_after=0.0 if underhand else 0.15)
-            for tilt in (plan.start_tilt, plan.end_tilt):
-                joint_names, q = self.arm_joints(direction, tilt)
-                # 本当の可動範囲で確かめる (内側に狭めた範囲だと、上投げの肘 0 (上限ちょうど) が範囲外になる)
-                outside = [n for n, a, lo, hi in zip(joint_names, q, self.joint_min, self.joint_max)
-                           if not lo - 1e-6 <= a <= hi + 1e-6]
-                if outside:
-                    raise MotionError(f'振りの{"始め" if tilt == plan.start_tilt else "終わり"}で '
-                                      f'{", ".join(outside)} が可動範囲を超えます '
-                                      '(速さを下げるか、離す角度を変えてください)')
-            predicted = self.predict_throw(direction, release_tilt, speed)
+            if roll:
+                points, release_time, release_distance = plan_roll(
+                    speed, p['roll_accel'], p['roll_release_after'])
+                surface = self.court['court']['surface_z']
+                clearance = p['roll_clearance']
+                hand_height = surface + diameter / 2 + clearance + p['grasp_height']
+                if not math.isfinite(clearance) or clearance < 0.0:
+                    raise MotionError('床との隙間は 0 以上にしてください')
+                if hand_height - FINGER_TIP_DEPTH < surface + clearance:
+                    raise MotionError('転がす高さでは指先が床に近すぎます')
+                reach = p['roll_start_reach']
+                if not math.isfinite(direction) or not math.isfinite(reach) or reach <= 0.0:
+                    raise MotionError('転がす向きと構える位置を確かめてください')
+                axis = np.array([math.cos(direction), math.sin(direction), 0.0])
+                origin = axis * reach
+                origin[2] = hand_height
+                # court.yaml にまだ値がないときは、仕様の仮の値を使う
+                resistance = self.court['ball'].get('rolling_resistance', 0.02)
+                if not math.isfinite(resistance) or resistance <= 0.0:
+                    raise MotionError('ボールの転がり抵抗は正の値にしてください')
+                predicted = origin[:2] + axis[:2] * (release_distance + speed**2 / (2 * resistance * GRAVITY))
+            else:
+                self.style = self.throw_style(result.style)
+                # 下投げは「減速し始め = 離れる瞬間」なので、離す角度から先の一定速の区間を作らない
+                plan = plan_swing(speed, release_tilt, p['swing_accel'],
+                                  margin_after=0.0 if underhand else 0.15)
+                for tilt in (plan.start_tilt, plan.end_tilt):
+                    joint_names, q = self.arm_joints(direction, tilt)
+                    # 本当の可動範囲で確かめる (内側に狭めた範囲だと、上投げの肘 0 (上限ちょうど) が範囲外になる)
+                    outside = [n for n, a, lo, hi in zip(joint_names, q, self.joint_min, self.joint_max)
+                               if not lo - 1e-6 <= a <= hi + 1e-6]
+                    if outside:
+                        raise MotionError(f'振りの{"始め" if tilt == plan.start_tilt else "終わり"}で '
+                                          f'{", ".join(outside)} が可動範囲を超えます '
+                                          '(速さを下げるか、離す角度を変えてください)')
+                predicted = self.predict_throw(direction, release_tilt, speed)
+                release_time = plan.release_time
             self.set_ball(MOVING_BALL, None, 0.0, add=False)
             fingers = (p['gripper_open'], p['gripper_holding'])
             # 投げるときは、なるべく既定の向き (狙いの表を測ったときと同じ向き) でつかむ.
@@ -934,18 +1042,26 @@ class MoveBallServer(Node):
 
             self.pick_up(stage, ball, diameter, pick_yaw)
 
-            stage('windup')   # 腕をまっすぐ上に伸ばし、後ろに倒した姿勢 (振り始め) へ
-            _, q_start = self.arm_joints(direction, plan.start_tilt)
-            state = RobotState(self.moveit.get_robot_model())
-            state.set_joint_group_positions(p['arm_group'], q_start)
-            state.update()
-            self.arm.set_start_state_to_current_state()
-            self.arm.set_goal_state(robot_state=state)
-            self.run_free('振り始めの姿勢への移動')
+            stage('windup')
+            if roll:
+                above = origin + np.array([0.0, 0.0, p['lift_height']])
+                self.move_hand(*above, False, '転がし始める位置の上への移動')
+                traj = self.prepare_roll(origin, axis, points)
+            else:
+                _, q_start = self.arm_joints(direction, plan.start_tilt)
+                state = RobotState(self.moveit.get_robot_model())
+                state.set_joint_group_positions(p['arm_group'], q_start)
+                state.update()
+                self.arm.set_start_state_to_current_state()
+                self.arm.set_goal_state(robot_state=state)
+                self.run_free('振り始めの姿勢への移動')
 
             stage('swing')
-            start, sent = self.send_swing(direction, plan)
-            release_at = (start + plan.release_time - goal.release_lead
+            if roll:
+                start, sent = self.send_throw_trajectory(traj)
+            else:
+                start, sent = self.send_swing(direction, plan)
+            release_at = (start + release_time - goal.release_lead
                           - (p['underhand_open_lead'] if underhand else 0.0))
             while not sent.done() and self.now_s() < release_at:
                 time.sleep(0.0005)
@@ -974,10 +1090,17 @@ class MoveBallServer(Node):
             code = done.result().result.error_code
             if code != FollowJointTrajectory.Result.SUCCESSFUL:
                 raise MotionError(f'振りが最後まで終わりませんでした (error_code {code})')
-            time.sleep(0.3)   # joint_states が届くのを少し待つ
-            result.actual_release_tilt = self.measured_release_tilt(commanded)
+            if not roll:
+                time.sleep(0.3)   # joint_states が届くのを少し待つ
+                result.actual_release_tilt = self.measured_release_tilt(commanded)
             result.predicted_landing.x, result.predicted_landing.y = predicted
-            result.predicted_landing.z = diameter / 2
+            result.predicted_landing.z = diameter / 2 + (surface if roll else 0.0)
+
+            if roll:
+                raised = origin + axis * points[-1][1]
+                raised[2] += p['lift_height']
+                stage('lift')
+                self.move_hand(*raised, True, '転がしたあとの持ち上げ')
 
             stage('home')
             self.move_home()
@@ -986,8 +1109,11 @@ class MoveBallServer(Node):
 
         self.clear_balls(names)
         result.success = True
-        result.message = (f'投げました (予想の落下位置 {predicted[0]:.3f}, {predicted[1]:.3f}、'
-                          f'指が開き始めた角度 {result.actual_release_tilt:+.3f} rad)')
+        if roll:
+            result.message = f'転がしました (止まる位置の予想 {predicted[0]:.3f}, {predicted[1]:.3f})'
+        else:
+            result.message = (f'投げました (予想の落下位置 {predicted[0]:.3f}, {predicted[1]:.3f}、'
+                              f'指が開き始めた角度 {result.actual_release_tilt:+.3f} rad)')
         self.get_logger().info(result.message)
         goal_handle.succeed()
         return result

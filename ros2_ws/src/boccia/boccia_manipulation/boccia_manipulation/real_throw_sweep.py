@@ -34,7 +34,8 @@ from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Trigger
 
-STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND, 'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
+STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL}
 
 
 def inside(x, y, court):
@@ -45,7 +46,7 @@ def inside(x, y, court):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('--speeds', type=float, nargs='+', default=[1.0, 1.5, 2.0])
+    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、上投げと下投げは rad/s)')
     parser.add_argument('--release-tilts', type=float, nargs='+', default=[0.0])
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
@@ -55,6 +56,11 @@ def main():
     parser.add_argument('--ball-y', type=float, default=None)
     parser.add_argument('--out', default='')
     args, ros_args = parser.parse_known_args()
+    roll = args.style == 'roll'
+    if args.speeds is None:
+        args.speeds = [0.2, 0.3] if roll else [1.0, 1.5, 2.0]
+    if roll:
+        args.release_tilts = [0.0]
 
     court = yaml.safe_load((Path(get_package_share_directory('boccia_bringup')) / 'config' / 'court.yaml').read_text())
     red = court['team_color'] == 'red'
@@ -87,7 +93,8 @@ def main():
                          'predicted_x', 'predicted_y', 'landing_x', 'landing_y', 'final_x', 'final_y',
                          'style', 'direction', 'message', 'status'])
         for n, ((speed, tilt), repeat) in enumerate(itertools.product(conditions, range(args.repeats)), 1):
-            input(f'\n[{n}/{total}] 速さ {speed} 離す角度 {tilt:+.2f}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
+            motion = f'速さ {speed} m/s' if roll else f'速さ {speed} 離す角度 {tilt:+.2f}'
+            input(f'\n[{n}/{total}] {motion}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
                   'コートを空にして Enter (やめるときは Ctrl+C) ')
             goal = ThrowBall.Goal(style=STYLES[args.style], direction=0.0, swing_speed=speed, release_tilt=tilt)
             goal.ball = Ball(type=team, diameter=2 * radius, confidence=1.0)
@@ -128,8 +135,9 @@ def main():
                              math.nan, math.nan, *final, args.style, 0.0, message, status])
             f.flush()
             if ok:
+                angle = '' if roll else f', 指が開いた角度 {res.actual_release_tilt:+.3f}'
                 print(f'  止まった位置 ({final[0]:.3f}, {final[1]:.3f}) 根元から {math.hypot(*final):.3f} m '
-                      f'(予想 {res.predicted_landing.x:.3f}, 指が開いた角度 {res.actual_release_tilt:+.3f})')
+                      f'(予想 {res.predicted_landing.x:.3f}{angle})')
             else:
                 print(f'  位置を測れませんでした: {message}')
     print(f'\n記録: {out}')

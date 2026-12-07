@@ -12,7 +12,7 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   predicted_x, predicted_y               … 離した瞬間の位置・速度から計算した落下位置
   landing_x, landing_y                   … Gazebo でボールが最初に台に触れた位置
   final_x, final_y                       … 止まった位置
-  style, direction                       … 投げ方 (overhand / underhand)、向き [rad]
+  style, direction                       … 投げ方 (overhand / underhand / roll)、向き [rad]
   apex_z, release_z                      … 台に触れるまでの最高点と、指が開いたときの高さ [m]
   max_elbow_effort, max_shoulder_effort   … 振っている間の肘と肩の負担の最大値 [Nm]
 狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
@@ -113,21 +113,30 @@ def mean_available(values):
     return sum(values) / len(values) if values else math.nan
 
 
+STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('--speeds', type=float, nargs='+', default=[1.0, 1.5])
+    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、上投げと下投げは rad/s)')
     parser.add_argument('--release-tilts', type=float, nargs='+', default=[0.0])
     parser.add_argument('--leads', type=float, nargs='+', default=[0.0])
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--direction-deg', type=float, default=0.0)
-    parser.add_argument('--style', choices=['overhand', 'underhand'], default='overhand',
-                        help='overhand: 上投げ / underhand: 下投げ')
+    parser.add_argument('--style', choices=list(STYLES), default='overhand',
+                        help='overhand: 上投げ / underhand: 下投げ / roll: 転がし')
     parser.add_argument('--out', default='')
     parser.add_argument('--world', default='default')
     parser.add_argument('--base-z', type=float, default=1.015)
     parser.add_argument('--save-traj', action='store_true',
                         help='1 回ごとに、ボールの軌跡と関節角を <out>.traj<番号>.csv に保存する')
     args, ros_args = parser.parse_known_args()
+    roll = args.style == 'roll'
+    if args.speeds is None:
+        args.speeds = [0.2, 0.3] if roll else [1.0, 1.5]
+    if roll:
+        args.release_tilts = [0.0]
 
     court_path = Path(get_package_share_directory('boccia_bringup')) / 'config' / 'court.yaml'
     court = yaml.safe_load(court_path.read_text())
@@ -145,11 +154,17 @@ def main():
     params = AsyncParameterClient(node, '/move_ball_server')
     if not params.wait_for_services(timeout_sec=5.0):
         raise SystemExit('投球サーバの設定を読めません')
-    settings = params.get_parameters(['swing_start_delay', 'swing_accel', 'gripper_holding'])
+    keys = ['swing_start_delay', 'swing_accel', 'gripper_holding']
+    if roll:
+        keys += ['roll_accel', 'roll_release_after']
+    settings = params.get_parameters(keys)
     rclpy.spin_until_future_complete(node, settings, timeout_sec=5.0)
     if not settings.done():
         raise SystemExit('投球サーバの設定を読むのに時間がかかりすぎました')
-    swing_delay, swing_accel, holding = (value.double_value for value in settings.result().values)
+    values = [value.double_value for value in settings.result().values]
+    swing_delay, swing_accel, holding = values[:3]
+    if roll:
+        roll_accel, roll_release_after = values[3:]
     # サーバが実際に指が開いた角度を測るときと同じしきい値を使う.
     open_threshold = holding + 0.05
 
@@ -195,8 +210,7 @@ def main():
                 supply['x'], supply['y'], radius)
             goal.direction = math.radians(args.direction_deg)
             goal.swing_speed, goal.release_tilt, goal.release_lead = speed, tilt, lead
-            goal.style = (ThrowBall.Goal.STYLE_UNDERHAND if args.style == 'underhand'
-                          else ThrowBall.Goal.STYLE_OVERHAND)
+            goal.style = STYLES[args.style]
             swing_stage = None
 
             def on_feedback(msg):
@@ -221,10 +235,14 @@ def main():
                                      if t >= stage_time and finger is not None
                                      and finger > open_threshold), None)
                 # 「swing」の通知から軌道開始までの待ち時間を除き、軌道の長さだけ測る.
-                plan = plan_swing(speed, tilt, swing_accel,
-                                  margin_after=0.0 if args.style == 'underhand' else 0.15)
+                if roll:
+                    duration = 2 * speed / roll_accel + roll_release_after / speed
+                else:
+                    plan = plan_swing(speed, tilt, swing_accel,
+                                      margin_after=0.0 if args.style == 'underhand' else 0.15)
+                    duration = plan.points[-1][0]
                 start = stage_stamp + swing_delay
-                finish = start + plan.points[-1][0]
+                finish = start + duration
                 efforts = [(abs(elbow), abs(shoulder)) for _, stamp, _, _, elbow, shoulder in joints
                            if start <= stamp <= finish]
                 max_elbow = max((elbow for elbow, _ in efforts if math.isfinite(elbow)),
@@ -250,30 +268,35 @@ def main():
                     tw.writerows(['ball', *smp] for smp in samples)
                     tw.writerows(['joint', t, tilt_, finger, ''] for t, _, tilt_, finger, _, _ in joints)
             rows.append(row)
-            print(f'[{n}/{total}] 速さ {speed} 離す角度 {tilt:+.2f} lead {lead}: '
-                  f'落下 ({land[0]:.3f}, {land[1]:.3f}) 予想 ({row[6]:.3f}, {row[7]:.3f}) '
-                  f'実際に開いた角度 {row[5]:+.3f}' + ('' if ok else f'  失敗: {row[14]}'),
-                  flush=True)
+            if roll:
+                motion = f'速さ {speed} m/s lead {lead}: 停止 ({final[0]:.3f}, {final[1]:.3f})'
+            else:
+                motion = (f'速さ {speed} 離す角度 {tilt:+.2f} lead {lead}: 落下 ({land[0]:.3f}, {land[1]:.3f}) '
+                          f'実際に開いた角度 {row[5]:+.3f}')
+            print(f'[{n}/{total}] {motion} 予想 ({row[6]:.3f}, {row[7]:.3f})'
+                  + ('' if ok else f'  失敗: {row[14]}'), flush=True)
 
     print(f'\n記録: {out}')
-    print('条件ごとの落下位置 (成功した回のみ):')
+    position_label = '停止位置' if roll else '落下位置'
+    x_col, y_col = (10, 11) if roll else (8, 9)
+    print(f'条件ごとの{position_label} (成功した回のみ):')
     print(' 速さ  離す角度  lead | 回数 | 平均 x   平均 y  | ばらつき x  y [cm] | 予想とのずれ x  y [cm] | '
           '開いた角度の平均 | 最高点の平均 [m] | 肘の最大負担の平均 [Nm]')
     for speed, tilt, lead in conditions:
         successful = [r for r in rows if r[:3] == [speed, tilt, lead] and r[4]]
-        sel = [r for r in successful if not math.isnan(r[8])]
+        sel = [r for r in successful if not math.isnan(r[x_col])]
         apex_mean = mean_available(r[15] for r in successful)
         elbow_mean = mean_available(r[17] for r in successful)
         if not sel:
-            print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} |  0   | 落下位置なし | '
+            print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} |  0   | {position_label}なし | '
                   f'{apex_mean:.3f} | {elbow_mean:.3f}')
             continue
         k = len(sel)
         mean = lambda i: sum(r[i] for r in sel) / k                     # noqa: E731
         std = lambda i: math.sqrt(sum((r[i] - mean(i)) ** 2 for r in sel) / k)  # noqa: E731
-        print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} | {k:3d}  | {mean(8):6.3f}  {mean(9):6.3f} | '
-              f'{100 * std(8):6.1f} {100 * std(9):5.1f}       | {100 * (mean(8) - mean(6)):+6.1f} '
-              f'{100 * (mean(9) - mean(7)):+5.1f}          | {mean(5):+.3f} | '
+        print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} | {k:3d}  | {mean(x_col):6.3f}  {mean(y_col):6.3f} | '
+              f'{100 * std(x_col):6.1f} {100 * std(y_col):5.1f}       | {100 * (mean(x_col) - mean(6)):+6.1f} '
+              f'{100 * (mean(y_col) - mean(7)):+5.1f}          | {mean(5):+.3f} | '
               f'{apex_mean:.3f} | {elbow_mean:.3f}')
 
     tracker.close()
