@@ -1,1 +1,0 @@
-ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg" FILES "/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/gazebo_move_pkg/package.xml" "DESTINATION" "share/gazebo_move_pkg")

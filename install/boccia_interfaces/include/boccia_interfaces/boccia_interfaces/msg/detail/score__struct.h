@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_generator_c/boccia_interfaces/msg/detail/score__struct.h

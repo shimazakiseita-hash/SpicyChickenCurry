@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_generator_rs/boccia_interfaces/rust/src/action.rs

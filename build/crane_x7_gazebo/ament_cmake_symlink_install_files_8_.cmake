@@ -1,1 +1,0 @@
-ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_ros/crane_x7_gazebo" FILES "/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_gazebo/ament_cmake_environment_hooks/local_setup.sh" "DESTINATION" "share/crane_x7_gazebo")

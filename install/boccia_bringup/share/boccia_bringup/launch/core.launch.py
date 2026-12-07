@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_bringup/launch/core.launch.py

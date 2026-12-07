@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/ament_cmake_core/boccia_interfacesConfig.cmake

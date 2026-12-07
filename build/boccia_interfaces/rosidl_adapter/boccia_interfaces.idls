@@ -1,5 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_adapter/boccia_interfaces:msg/Ball.idl
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_adapter/boccia_interfaces:msg/BallArray.idl
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_adapter/boccia_interfaces:msg/Score.idl
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_adapter/boccia_interfaces:action/MoveBall.idl
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_adapter/boccia_interfaces:action/ThrowBall.idl

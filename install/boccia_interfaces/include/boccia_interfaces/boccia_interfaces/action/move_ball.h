@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_generator_c/boccia_interfaces/action/move_ball.h

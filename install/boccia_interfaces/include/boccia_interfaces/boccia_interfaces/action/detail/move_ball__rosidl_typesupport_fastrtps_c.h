@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_typesupport_fastrtps_c/boccia_interfaces/action/detail/move_ball__rosidl_typesupport_fastrtps_c.h

@@ -1,1 +1,0 @@
-ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_interfaces" FILES "/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/ament_cmake_export_include_directories/ament_cmake_export_include_directories-extras.cmake" "DESTINATION" "share/boccia_interfaces/cmake")

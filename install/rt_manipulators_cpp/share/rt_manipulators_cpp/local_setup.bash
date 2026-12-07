@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/rt_manipulators_cpp/ament_cmake_environment_hooks/local_setup.bash

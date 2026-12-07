@@ -1,3 +1,0 @@
-[console_scripts]
-game_manager_node = boccia_game.game_manager_node:main
-scorer_node = boccia_game.scorer_node:main

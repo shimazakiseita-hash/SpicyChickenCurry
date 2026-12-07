@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_description/launch/display.launch.py

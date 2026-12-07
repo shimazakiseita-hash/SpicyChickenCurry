@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_typesupport_fastrtps_cpp/boccia_interfaces/msg/rosidl_typesupport_fastrtps_cpp__visibility_control.h

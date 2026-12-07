@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/crane_x7/ament_cmake_core/crane_x7Config.cmake

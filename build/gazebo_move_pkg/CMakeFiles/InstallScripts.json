@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/home/fukuisakuya/SpicyChickenCurry/build/gazebo_move_pkg/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

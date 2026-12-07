@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_typesupport_introspection_c/boccia_interfaces/msg/detail/ball_array__rosidl_typesupport_introspection_c.h

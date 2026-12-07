@@ -1,1 +1,0 @@
-ament_cmake_symlink_install_files("/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/crane_x7_description" FILES "/home/fukuisakuya/SpicyChickenCurry/build/crane_x7_description/ament_cmake_index/share/ament_index/resource_index/parent_prefix_path/crane_x7_description" "DESTINATION" "share/ament_index/resource_index/parent_prefix_path")

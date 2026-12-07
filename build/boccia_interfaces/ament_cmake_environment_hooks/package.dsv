@@ -1,5 +1,0 @@
-source;share/boccia_interfaces/local_setup.bash
-source;share/boccia_interfaces/local_setup.dsv
-source;share/boccia_interfaces/local_setup.fish
-source;share/boccia_interfaces/local_setup.sh
-source;share/boccia_interfaces/local_setup.zsh

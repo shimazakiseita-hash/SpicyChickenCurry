@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/build/boccia_interfaces/rosidl_typesupport_introspection_cpp/boccia_interfaces/msg/detail/score__rosidl_typesupport_introspection_cpp.hpp

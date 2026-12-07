@@ -1,1 +1,0 @@
-/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_bringup/launch/calibrate_camera.launch.py
