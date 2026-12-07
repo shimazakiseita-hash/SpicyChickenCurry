@@ -24,7 +24,8 @@ def test_court_and_camera_follow_config():
     assert world.get('name') == 'default'          # crane_x7_with_table.launch.py と ball_spawner が使う名前
     models = {m.get('name'): m for m in world.findall('model')}
     x, y, z, *_ = pose(models['boccia_court'])
-    assert (x, y) == (1.50, 0.0)
+    c = COURT['court']   # コートの中心 (court.yaml から)
+    assert (x, y) == pytest.approx((c['origin']['x'] + c['length'] / 2, c['origin']['y'] + c['width'] / 2))
     assert z == pytest.approx(1.015 + COURT['court']['surface_z'] + 0.0002)
     assert pose(models['boccia_camera']) == [0.35, 0.01, 1.815, 0.0, 1.5708, 0.1]   # base_link + 取り付け位置
     sensor = models['boccia_camera'].find('link/sensor')
