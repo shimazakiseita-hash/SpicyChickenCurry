@@ -51,6 +51,8 @@ def main():
     parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、振って投げるときは rad/s)')
     parser.add_argument('--release-tilts', type=float, nargs='+')
     parser.add_argument('--repeats', type=int, default=3)
+    parser.add_argument('--leads', type=float, nargs='+', default=[0.0],
+                        help='指を開く指令を何秒早めるか (release_lead)。離すのが遅れて狙いがずれるときに使う')
     parser.add_argument('--direction-deg', type=float,
                         help='投げる向き [度] (サイドスローは既定 40、ほかは 0)')
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
@@ -98,7 +100,7 @@ def main():
         rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
         return future.result() if future.done() else None
 
-    conditions = list(itertools.product(args.speeds, args.release_tilts))
+    conditions = list(itertools.product(args.speeds, args.release_tilts, args.leads))
     total = len(conditions) * args.repeats
     print(f'{total} 回投げます. 記録: {out}')
     with out.open('w', newline='') as f:
@@ -106,11 +108,13 @@ def main():
         writer.writerow(['speed', 'release_tilt', 'lead', 'repeat', 'success', 'actual_release_tilt',
                          'predicted_x', 'predicted_y', 'landing_x', 'landing_y', 'final_x', 'final_y',
                          'style', 'direction', 'message', 'status'])
-        for n, ((speed, tilt), repeat) in enumerate(itertools.product(conditions, range(args.repeats)), 1):
+        for n, ((speed, tilt, lead), repeat) in enumerate(itertools.product(conditions, range(args.repeats)), 1):
             motion = f'速さ {speed} m/s' if roll else f'速さ {speed} 離す角度 {tilt:+.2f}'
+            motion += f' 早める {lead:.2f} s' if lead else ''
             input(f'\n[{n}/{total}] {motion}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
                   'コートを空にして Enter (やめるときは Ctrl+C) ')
-            goal = ThrowBall.Goal(style=STYLES[args.style], direction=direction, swing_speed=speed, release_tilt=tilt)
+            goal = ThrowBall.Goal(style=STYLES[args.style], direction=direction, swing_speed=speed, release_tilt=tilt,
+                                  release_lead=lead)
             goal.ball = Ball(type=team, diameter=2 * radius, confidence=1.0)
             goal.ball.position.x, goal.ball.position.y, goal.ball.position.z = bx, by, radius
             handle = spin_until(throw.send_goal_async(goal), 30.0)
@@ -150,7 +154,7 @@ def main():
                     status = 'ambiguous' if on_court else 'not_found'
                     message = f'コートの中に自分のボールが {len(on_court)} 個見えました (1 個のはず)'
             ok = status == 'ok'
-            writer.writerow([speed, tilt, 0.0, repeat, ok, res.actual_release_tilt if res else math.nan,
+            writer.writerow([speed, tilt, lead, repeat, ok, res.actual_release_tilt if res else math.nan,
                              res.predicted_landing.x if res else math.nan,
                              res.predicted_landing.y if res else math.nan,
                              math.nan, math.nan, *final, args.style, goal.direction, message, status])
