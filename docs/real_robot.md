@@ -234,6 +234,9 @@ ros2 service call /boccia/stop_game std_srvs/srv/Trigger   # 止める (投げ�
 | 「グリッパーを閉じる の実行に失敗」 | `gripper_close` が止まる角度より 0.1 rad 以上深いと、失敗扱いになる（判定は指の角度で行うので、止まる角度が合っていれば進む） |
 | 「計画に失敗しました」 | アームが変な姿勢で止まっていないか。止まったら、RViz などで home 姿勢に戻す |
 | 何も指令していないのに関節が折れて、`out of bounds` で止まる | モーターの過負荷エラーで力が抜けている。launch を止めてから `python3 docs/tools/dxl_status.py` で確かめる（読むだけで、アームは動かない）。アームを支えて非常停止を押して解除すると、エラーが消える |
+| 急に脱力して、ログに `Failed to sync read from servo motors` | モーターとの通信が切れて、ROS がアームを止めた。(1) 非常停止が押された (モーターの電気が切れる)、(2) **USB の接続が切れた** (2026-12-07 に速く振ったときに 2 回。`journalctl -k` に `USB disconnect`・`error -71`。つなぎ直すと `/dev/ttyUSB1` などに名前が変わる)。USB ケーブルはアームが動いても引っ張られないように台座の根元で机に留め、短いケーブルで PC に直接挿す。`ls /dev/ttyUSB*` で名前を確かめて `port_name:=` に指定する |
+| RViz で Plan しても動かない、ログに `Start state out of bounds` | 関節が可動範囲をわずかに超えている (後ろに倒れきった肩など)。アームを支えて launch を止め、範囲の内側に動かしてから起動し直す |
+| 投げたあとグリッパーの計画が失敗し、`gripper_finger_a_joint ... outside bounds` | 速く振ったとき (特にサイドスロー) に、ボールが指を押し広げて上限 (1.5708 rad) まで開いた。MoveIt を通さずに指を戻す: `ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.9], effort: [10.0]}}"`。このとき、ボールが離れる時刻は指を開く指令ではなく押し広げた瞬間で決まるので、狙いがずれる |
 | 「可動範囲を超えます」 | 振る速さを下げるか、離す角度を変える |
 | `Joint position is out of bounds` でアームが動かなくなる | 関節が範囲を超えて、アームのコントローラが止まっている。起動し直す（3 章）。振っているときに肘で起きたら、`throw_elbow` をもっと曲げる（−0.1 で 1.5 rad/s まで動いた） |
 | `Invalid Trajectory: start point deviates` | RViz の **Start State** を `<current>` に選び直してから Plan する |

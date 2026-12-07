@@ -1,0 +1,2 @@
+speed,release_tilt,lead,repeat,success,actual_release_tilt,predicted_x,predicted_y,landing_x,landing_y,final_x,final_y,style,direction,message,status
+1.2,0.0,0.0,0,True,-0.859029241215959,0.6126128397041573,-0.2554425638295549,nan,nan,0.95,0.2,sidearm,0.6981317007977318,"投げました (予想の落下位置 0.613, -0.255、指が開き始めた角度 -0.859 rad)",ok
