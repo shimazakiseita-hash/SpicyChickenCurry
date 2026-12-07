@@ -42,6 +42,9 @@ def generate_launch_description():
                  'court_config': os.path.join(bringup, 'config', 'court.yaml'),
                  'use_look': ParameterValue(LaunchConfiguration('use_look'), value_type=bool),
                  'strategy': LaunchConfiguration('strategy'),
+                 # 机 (75 cm) から床のコート (0.6〜1.5 m) へ投げる (2026-12-07、throw_table.yaml の範囲)
+                 'throw_min_reach': 0.55, 'throw_max_reach': 1.40,
+                 'throw_roll': 0.45,      # 床に落ちてから止まるまでに転がる距離 [m] (Gazebo で 0.2〜0.7 m)
              }]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'manipulation.launch.py')),

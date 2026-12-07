@@ -8,7 +8,8 @@
 出力: /boccia/balls (BallArray, base_link 座標. パラメータ topic で変えられる)
 
 対象は gazebo_ball_spawner が置いたモデル (名前が boccia_ball_<番号>_<種類>).
-台から落ちたボール (base_link で z < -0.1) は出さない.
+コートの面 (court.yaml の surface_z。机の上のアームと床のコートなら -0.75) より 10 cm 以上低いボールは、
+ワールドの外に落ちたものとして出さない.
 """
 
 import re
@@ -46,6 +47,7 @@ class GazeboBallPublisher(Node):
         self.diameter = {'jack': court['ball']['jack_diameter'], 'red': court['ball']['diameter'],
                          'blue': court['ball']['diameter']}
         self.base_z = self.get_parameter('base_z_in_gazebo').value
+        self.lowest_z = min(court['court'].get('surface_z', 0.0), 0.0) - 0.1   # これより低いボールは出さない
 
         self.lock = threading.Lock()
         self.poses = {}   # モデル名 -> (x, y, z) (Gazebo のワールド座標)
@@ -73,7 +75,7 @@ class GazeboBallPublisher(Node):
         msg.header.frame_id = 'base_link'
         for name, (x, y, z) in sorted(poses.items()):
             match = NAME_PATTERN.match(name)
-            if not match or z - self.base_z < -0.1:
+            if not match or z - self.base_z < self.lowest_z:
                 continue
             ball = Ball()
             ball.id = int(match.group(1))
