@@ -36,7 +36,8 @@ from std_srvs.srv import Trigger
 
 STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
           'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL,
-          'pendulum': ThrowBall.Goal.STYLE_PENDULUM}
+          'pendulum': ThrowBall.Goal.STYLE_PENDULUM,
+          'sidearm': ThrowBall.Goal.STYLE_SIDEARM}
 
 
 def inside(x, y, court):
@@ -50,6 +51,8 @@ def main():
     parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、振って投げるときは rad/s)')
     parser.add_argument('--release-tilts', type=float, nargs='+')
     parser.add_argument('--repeats', type=int, default=3)
+    parser.add_argument('--direction-deg', type=float,
+                        help='投げる向き [度] (サイドスローは既定 40、ほかは 0)')
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
                         help='実機の下投げは肘が過負荷になったので、遅い速さだけにすること')
     parser.add_argument('--settle', type=float, default=3.0, help='投げたあと、見に行くまで待つ時間 [s]')
@@ -59,9 +62,14 @@ def main():
     args, ros_args = parser.parse_known_args()
     roll = args.style == 'roll'
     pendulum = args.style == 'pendulum'
+    sidearm = args.style == 'sidearm'
+    direction = math.radians(args.direction_deg if args.direction_deg is not None else
+                             40.0 if sidearm else 0.0)
+    if args.speeds is None and sidearm:
+        args.speeds = [1.0, 1.5, 2.0]
     if args.speeds is None:
         args.speeds = [2.0, 2.5] if pendulum else [0.2, 0.3] if roll else [1.0, 1.5, 2.0]
-    if roll:
+    if roll or sidearm:
         args.release_tilts = [0.0]
     elif args.release_tilts is None:
         args.release_tilts = [-1.25] if pendulum else [0.0]
@@ -100,7 +108,7 @@ def main():
             motion = f'速さ {speed} m/s' if roll else f'速さ {speed} 離す角度 {tilt:+.2f}'
             input(f'\n[{n}/{total}] {motion}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
                   'コートを空にして Enter (やめるときは Ctrl+C) ')
-            goal = ThrowBall.Goal(style=STYLES[args.style], direction=0.0, swing_speed=speed, release_tilt=tilt)
+            goal = ThrowBall.Goal(style=STYLES[args.style], direction=direction, swing_speed=speed, release_tilt=tilt)
             goal.ball = Ball(type=team, diameter=2 * radius, confidence=1.0)
             goal.ball.position.x, goal.ball.position.y, goal.ball.position.z = bx, by, radius
             handle = spin_until(throw.send_goal_async(goal), 30.0)
@@ -136,7 +144,7 @@ def main():
             writer.writerow([speed, tilt, 0.0, repeat, ok, res.actual_release_tilt if res else math.nan,
                              res.predicted_landing.x if res else math.nan,
                              res.predicted_landing.y if res else math.nan,
-                             math.nan, math.nan, *final, args.style, 0.0, message, status])
+                             math.nan, math.nan, *final, args.style, goal.direction, message, status])
             f.flush()
             if ok:
                 angle = '' if roll else f', 指が開いた角度 {res.actual_release_tilt:+.3f}'

@@ -23,7 +23,7 @@ from itertools import groupby
 
 import yaml
 
-STYLES = ('overhand', 'underhand', 'roll', 'pendulum')
+STYLES = ('overhand', 'underhand', 'roll', 'pendulum', 'sidearm')
 
 
 @dataclass
@@ -99,6 +99,18 @@ def aim(entries: list[TableEntry], target_x: float, target_y: float, styles=STYL
     if not candidates:
         return None
     return min(candidates, key=lambda c: (c.spread, c.speed))
+
+
+def aim_sidearm(target_x, target_y, radius, flight_time):
+    """離す位置から目標への接線を求め、落下時間から根元の角速度を出す."""
+    distance = math.hypot(target_x, target_y)
+    if not math.isfinite(distance) or distance <= radius:
+        return None
+    # 接線の長さ L について、根元からの距離は sqrt(L² + radius²).
+    # 向き 0 なら落下位置は (L, -radius) なので、ずれの角度を足す.
+    length = math.sqrt((distance - radius) * (distance + radius))
+    direction = math.atan2(target_y, target_x) + math.atan2(radius, length)
+    return math.remainder(direction, math.tau), length / (radius * flight_time)
 
 
 def make_entries(rows, position: str = 'final') -> list[TableEntry]:

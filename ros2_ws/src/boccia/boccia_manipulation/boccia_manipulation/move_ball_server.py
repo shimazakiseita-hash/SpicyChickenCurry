@@ -44,6 +44,7 @@ import math
 import os
 import threading
 import time
+from contextlib import contextmanager
 
 import numpy as np
 import rclpy
@@ -65,6 +66,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
+from scipy.optimize import brentq
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
@@ -143,6 +145,44 @@ def plan_pendulum(speed, release_tilt, ready_tilt, takeback, accel):
         points.append((release_time, release_tilt, speed))
     points.append((release_time + t_acc, end, 0.0))
     return SwingPlan(points, release_time, start, end)
+
+
+def sidearm_release_pan(direction):
+    """反時計回りの接線は、腕の向きから 90 度先."""
+    return math.remainder(direction - math.pi / 2, math.tau)
+
+
+def plan_sidearm(speed, direction, windup, accel, stop, pan_min, pan_max, pan_speed):
+    """根元だけを加速し、接線が狙いを向いたところで離して減速する."""
+    if not all(math.isfinite(v) for v in (speed, direction, windup, accel, stop)):
+        raise MotionError('サイドスローの向き・速さ・振りの設定は有限の値にしてください')
+    if min(speed, windup, accel, stop) <= 0.0 or speed > pan_speed:
+        raise MotionError('サイドスローの速さ・引く量・加速度・止まる距離を確かめてください')
+
+    release = sidearm_release_pan(direction)
+    start = max(pan_min, release - windup)
+    t_acc = speed / accel
+    d_acc = speed * t_acc / 2
+    cruise = release - start - d_acc
+    if cruise < -1e-12:
+        raise MotionError('サイドスローで加速する角度が足りません')
+    d_stop = min(stop, d_acc)
+    end = release + d_stop
+    if end > pan_max:
+        raise MotionError('サイドスローの振り終わりが根元の可動範囲を超えます')
+    release_time = t_acc + max(cruise, 0.0) / speed
+    points = [(0.0, start, 0.0)]
+    if cruise > 1e-12:
+        points.append((t_acc, start + d_acc, speed))
+    points.extend([(release_time, release, speed),
+                   (release_time + 2 * d_stop / speed, end, 0.0)])
+    return SwingPlan(points, release_time, start, end)
+
+
+def sidearm_release(radius, height, direction, speed):
+    """離す位置と速度 (base_link). 水平な円の半径と接線は直角."""
+    x, y = math.cos(direction), math.sin(direction)
+    return np.array([radius * y, -radius * x, height]), radius * speed * np.array([x, y, 0.0])
 
 
 def validate_pendulum(plan, ready_tilt, joint_angles, lower, upper, speed_limits, shoulder, collides):
@@ -244,6 +284,8 @@ class MoveBallServer(Node):
             ('pendulum_ready_tilt', -1.12), ('pendulum_elbow', -2.0),
             ('pendulum_bend', 0.8), ('pendulum_wrist', 1.5708),
             ('pendulum_takeback', 0.40), ('pendulum_accel', 40.0),
+            ('sidearm_height', 0.20), ('sidearm_windup', 1.4),
+            ('sidearm_accel', 40.0), ('sidearm_stop', 0.6),
             # 下投げ: 肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす
             # (肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_tilt_ref - 肩))
             ('underhand_tilt_ref', 0.0), ('underhand_elbow_ref', -2.2),
@@ -877,33 +919,69 @@ class MoveBallServer(Node):
                               elbow_ref=p['pendulum_elbow'])
         return ThrowStyle(bend=p['throw_bend'], wrist=p['throw_wrist'], elbow_ref=p['throw_elbow'])
 
-    def arm_joints(self, direction, tilt):
+    def arm_joints(self, direction, tilt, style=None):
         """投げる姿勢の関節角 (今の投げ方 self.style で、肩 = tilt のとき)."""
         names = self.moveit.get_robot_model().get_joint_model_group(
             self.p['arm_group']).active_joint_model_names
-        angles = throw_joint_angles(self.style, direction, tilt)
+        angles = throw_joint_angles(style if style is not None else self.style, direction, tilt)
         return names, np.array([angles.get(n, 0.0) for n in names])
 
-    def ball_center(self, direction, tilt):
+    def ball_center(self, direction, tilt, style=None):
         """投げる姿勢で握っているボールの中心の位置 (base_link). 指の向き (gripper の z 軸) に grasp_height 先."""
-        _, q = self.arm_joints(direction, tilt)
+        _, q = self.arm_joints(direction, tilt, style)
         state = RobotState(self.moveit.get_robot_model())
         state.set_joint_group_positions(self.p['arm_group'], q)
         state.update()
         tf = state.get_global_link_transform(self.p['ee_link'])
         return tf[:3, 3] + tf[:3, :3] @ np.array([0.0, 0.0, self.p['grasp_height']])
 
-    def check_pendulum(self, direction, plan, radius):
+    def sidearm_pose(self):
+        """根元を 0 にして、肘を少し曲げ、手を水平にしたまま高さを合わせる."""
+        p = self.p
+        height = p['table_surface_z'] + p['sidearm_height']
+        if not math.isfinite(height) or p['sidearm_height'] <= 0.0:
+            raise MotionError('サイドスローの高さは正の値にしてください')
+        elbow = -0.15
+
+        def style_at(tilt):
+            return ThrowStyle(bend=-math.pi / 2 - tilt - elbow, wrist=0.0, elbow_ref=elbow)
+
+        def height_error(tilt):
+            return self.ball_center(0.0, tilt, style_at(tilt))[2] - height
+
+        names, _ = self.arm_joints(0.0, 0.0, style_at(0.0))
+        try:
+            tilt = brentq(height_error, self.joint_min[names.index(TILT_JOINT)], 0.0)
+        except ValueError as e:
+            raise MotionError('指定の高さでサイドスローの構えを作れません') from e
+        style = style_at(tilt)
+        _, q = self.arm_joints(0.0, tilt, style)
+        if not np.all((q >= self.joint_min) & (q <= self.joint_max)):
+            raise MotionError('サイドスローの構えで関節が可動範囲を超えます')
+        radius = float(self.ball_center(0.0, tilt, style)[0])
+        return style, tilt, radius, height
+
+    def sidearm_plan(self, speed, direction, joint_names):
+        pan = joint_names.index(PAN_JOINT)
+        p = self.p
+        return plan_sidearm(speed, direction, p['sidearm_windup'], p['sidearm_accel'],
+                            p['sidearm_stop'], self.joint_min[pan], self.joint_max[pan],
+                            self.joint_speed[pan])
+
+    @contextmanager
+    def swing_collision_checker(self, radius, obstacles=()):
+        """アーム、指、手の中の球が机や他のボールに当たるか調べる."""
         p = self.p
         model = self.moveit.get_robot_model()
         group = p['arm_group']
-        joint_names, _ = self.arm_joints(direction, plan.start_tilt)
         # 通常の計画では机の上面を 15 mm 下げている. 振りでは本当の高さで確かめる
         table_scene = PlanningScene(model)
         top = p['table_surface_z']
         height = max(top - PENDULUM_FLOOR_Z, 0.1)
-        self.set_box('boccia_pendulum_table', (TABLE_FRONT_X - 0.35, 0.0, top - height / 2),
+        self.set_box('boccia_swing_table', (TABLE_FRONT_X - 0.35, 0.0, top - height / 2),
                      (0.70, 1.20, height), scene=table_scene)
+        balls = [(np.array([b.position.x, b.position.y, b.position.z]),
+                  (b.diameter or 2 * radius) / 2) for b in obstacles]
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
             state = copy.copy(scene.current_state)
             acm = scene.allowed_collision_matrix
@@ -924,14 +1002,26 @@ class MoveBallServer(Node):
                             return True
                 tf = state.get_global_link_transform(p['ee_link'])
                 center = tf[:3, 3] + tf[:3, 2] * p['grasp_height']
-                return ball_hits_table(center, radius + BALL_COLLISION_MARGIN, top)
+                clearance = radius + BALL_COLLISION_MARGIN
+                return (ball_hits_table(center, clearance, top)
+                        or any(np.linalg.norm(center - other) <= clearance + other_radius
+                               for other, other_radius in balls))
 
+            yield collides
+
+    def check_pendulum(self, direction, plan, radius):
+        p = self.p
+        joint_names, _ = self.arm_joints(direction, plan.start_tilt)
+        with self.swing_collision_checker(radius) as collides:
             validate_pendulum(plan, p['pendulum_ready_tilt'], lambda tilt: self.arm_joints(direction, tilt)[1],
                               self.joint_min, self.joint_max, self.joint_speed,
                               joint_names.index(TILT_JOINT), collides)
 
-    def predict_throw(self, direction, tilt, speed, pendulum=False, diameter=None):
-        """離したボールが落ちる位置. 肩を振る向きに位置を微分して速度を出す."""
+    def predict_throw(self, direction, tilt, speed, pendulum=False, diameter=None, sidearm=None):
+        """離したボールが落ちる位置. 振る関節に合わせて離す位置と速度を求める."""
+        if sidearm is not None:
+            pos, vel = sidearm_release(*sidearm, direction, speed)
+            return predict_landing(pos, vel, diameter / 2, self.court['court']['surface_z'])
         eps = 1e-4
         pos = self.ball_center(direction, tilt)
         vel = (self.ball_center(direction, tilt + (eps if pendulum else -eps)) - pos) / eps * speed
@@ -950,16 +1040,20 @@ class MoveBallServer(Node):
         self.arm.set_goal_state(robot_state=state)
         self.run_free(description)
 
-    def send_swing(self, direction, plan):
+    def send_swing(self, direction, plan, sidearm_tilt=None):
         """振りをコントローラに直接送る. 振り始める時刻 [s] (このノードの時計) を返す."""
         names, _ = self.arm_joints(direction, 0.0)
         traj = JointTrajectory()
         traj.joint_names = list(names)
-        for t, tilt, vel in plan.points:
-            _, q = self.arm_joints(direction, tilt)
+        for t, angle, vel in plan.points:
             v = np.zeros(len(names))
-            v[names.index(TILT_JOINT)] = vel
-            v[names.index(ELBOW_JOINT)] = -self.style.elbow_ratio * vel   # 肩が前に倒れると肘が伸びる
+            if sidearm_tilt is None:
+                _, q = self.arm_joints(direction, angle)
+                v[names.index(TILT_JOINT)] = vel
+                v[names.index(ELBOW_JOINT)] = -self.style.elbow_ratio * vel
+            else:
+                _, q = self.arm_joints(angle, sidearm_tilt)
+                v[names.index(PAN_JOINT)] = vel
             sec = int(t)
             traj.points.append(JointTrajectoryPoint(
                 positions=q.tolist(), velocities=v.tolist(),
@@ -1040,18 +1134,40 @@ class MoveBallServer(Node):
         goal.command.effort = [10.0]
         self.gripper_client.send_goal_async(goal)
 
-    def measured_release_tilt(self, after):
-        """指令を出した時刻 after より後で、指が握った角度から開き始めたときの tilt を joint_states から探す."""
+    def measured_release_tilt(self, after, joint=TILT_JOINT):
+        """指を開く指令のあと、指が開き始めたときの振る関節の角度を探す."""
         threshold = self.p['gripper_holding'] + 0.05
         with self.joint_log_lock:
             log = list(self.joint_log)
         for stamp, joints in log:
             if stamp >= after and joints.get(FINGER_JOINT, 0.0) > threshold:
-                return joints.get(TILT_JOINT, float('nan'))
+                return joints.get(joint, float('nan'))
         return float('nan')
 
     def choose_aim(self, goal, result):
-        """aim: true のとき、表から投げ方を決めて result に書く. 決められなければ理由の文字列を返す."""
+        """目標から投げ方を決めて result に書く. 決められなければ理由を返す."""
+        if goal.style == ThrowBall.Goal.STYLE_SIDEARM:
+            try:
+                style, tilt, radius, height = self.sidearm_pose()
+                ball_radius = (goal.ball.diameter or self.court['ball']['diameter']) / 2
+                drop = height - self.court['court']['surface_z'] - ball_radius
+                if drop <= 0.0:
+                    raise MotionError('サイドスローでボールを離す高さが床に近すぎます')
+                chosen = targeting.aim_sidearm(goal.target.x, goal.target.y, radius,
+                                               math.sqrt(2 * drop / GRAVITY))
+                if chosen is None:
+                    raise MotionError('サイドスローの接線が目標に届きません')
+                direction, speed = chosen
+                names, _ = self.arm_joints(0.0, tilt, style)
+                self.sidearm_plan(speed, direction, names)
+            except MotionError as e:
+                return str(e)
+            result.style = goal.style
+            result.direction, result.swing_speed = direction, speed
+            result.release_tilt = sidearm_release_pan(direction)
+            result.expected_spread = float('nan')
+            return None
+
         config = os.path.join(get_package_share_directory('boccia_manipulation'), 'config')
         path = os.path.join(config, self.p['throw_table'] or 'throw_table.yaml')   # 相対パスなら config から
         try:
@@ -1061,7 +1177,8 @@ class MoveBallServer(Node):
         style_ids = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
                      'underhand': ThrowBall.Goal.STYLE_UNDERHAND,
                      'roll': ThrowBall.Goal.STYLE_ROLL,
-                     'pendulum': ThrowBall.Goal.STYLE_PENDULUM}
+                     'pendulum': ThrowBall.Goal.STYLE_PENDULUM,
+                     'sidearm': ThrowBall.Goal.STYLE_SIDEARM}
         styles = tuple(name for name, value in style_ids.items() if value == goal.style) or targeting.STYLES
         if not [e for e in entries if e.style in styles]:
             return f'狙うための表 {path} に{"・".join(styles)}の記録がありません (README の「狙って投げる」)'
@@ -1107,7 +1224,11 @@ class MoveBallServer(Node):
         direction, speed, release_tilt = result.direction, result.swing_speed, result.release_tilt
         underhand = result.style == ThrowBall.Goal.STYLE_UNDERHAND
         pendulum = result.style == ThrowBall.Goal.STYLE_PENDULUM
-        style_label = '振り子投げ' if pendulum else '下投げ' if underhand else '上投げ'
+        sidearm = result.style == ThrowBall.Goal.STYLE_SIDEARM
+        sidearm_tilt = None
+        if sidearm and math.isfinite(direction):
+            result.release_tilt = release_tilt = sidearm_release_pan(direction)
+        style_label = 'サイドスロー' if sidearm else '振り子投げ' if pendulum else '下投げ' if underhand else '上投げ'
         aimed = f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) を狙う, ' if goal.aim else ''
         motion = (f'速さ {speed:.2f} m/s [転がし]' if roll else
                   f'速さ {speed:.2f} rad/s 離す角度 {release_tilt:+.3f} rad '
@@ -1143,6 +1264,19 @@ class MoveBallServer(Node):
                 if not math.isfinite(resistance) or resistance <= 0.0:
                     raise MotionError('ボールの転がり抵抗は正の値にしてください')
                 predicted = origin[:2] + axis[:2] * (release_distance + speed**2 / (2 * resistance * GRAVITY))
+            elif sidearm:
+                self.style, sidearm_tilt, radius, height = self.sidearm_pose()
+                joint_names, _ = self.arm_joints(0.0, sidearm_tilt)
+                plan = self.sidearm_plan(speed, direction, joint_names)
+                self.set_ball(MOVING_BALL, None, 0.0, add=False)
+                with self.swing_collision_checker(diameter / 2, obstacles) as collides:
+                    steps = math.ceil((plan.end_tilt - plan.start_tilt) / 0.002)
+                    for pan in np.linspace(plan.start_tilt, plan.end_tilt, steps + 1):
+                        if collides(self.arm_joints(pan, sidearm_tilt)[1]):
+                            raise MotionError(f'サイドスローの途中で机などに当たります (根元 {pan:+.3f} rad)')
+                predicted = self.predict_throw(direction, release_tilt, speed, diameter=diameter,
+                                               sidearm=(radius, height))
+                release_time = plan.release_time
             elif pendulum:
                 self.style = self.throw_style(result.style)
                 plan = plan_pendulum(speed, release_tilt, p['pendulum_ready_tilt'],
@@ -1190,6 +1324,8 @@ class MoveBallServer(Node):
                 self.move_hand(*above, False, '転がし始める位置の上への移動')
                 roll_retreat_z = above[2]
                 traj = self.prepare_roll(origin, axis, points)
+            elif sidearm:
+                self.move_to_throw_pose(plan.start_tilt, sidearm_tilt, 'サイドスローの構えへの移動')
             else:
                 if pendulum:
                     self.move_to_throw_pose(direction, p['pendulum_ready_tilt'], '振り子投げの構えへの移動')
@@ -1199,7 +1335,7 @@ class MoveBallServer(Node):
             if roll:
                 start, sent = self.send_throw_trajectory(traj)
             else:
-                start, sent = self.send_swing(direction, plan)
+                start, sent = self.send_swing(direction, plan, sidearm_tilt)
             release_at = (start + release_time - goal.release_lead
                           - (p['underhand_open_lead'] if underhand else 0.0))
             while not sent.done() and self.now_s() < release_at:
@@ -1231,7 +1367,7 @@ class MoveBallServer(Node):
                 raise MotionError(f'振りが最後まで終わりませんでした (error_code {code})')
             if not roll:
                 time.sleep(0.3)   # joint_states が届くのを少し待つ
-                result.actual_release_tilt = self.measured_release_tilt(commanded)
+                result.actual_release_tilt = self.measured_release_tilt(commanded, PAN_JOINT if sidearm else TILT_JOINT)
             result.predicted_landing.x, result.predicted_landing.y = predicted
             surface = PENDULUM_FLOOR_Z if pendulum else self.court['court']['surface_z']
             result.predicted_landing.z = surface + diameter / 2
@@ -1247,7 +1383,7 @@ class MoveBallServer(Node):
             self.move_home()
         except Exception as e:
             return self.finish_with_error(goal_handle, result, e, names, roll_retreat_z,
-                                          recover=not pendulum or motion_started)
+                                          recover=not (pendulum or sidearm) or motion_started)
 
         self.clear_balls(names)
         result.success = True

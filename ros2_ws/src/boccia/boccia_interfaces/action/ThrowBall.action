@@ -16,13 +16,14 @@
 #                    ボールは指を開いても手のひらに乗ったままで、手が減速し始めた瞬間に離れる.
 #                    そのため release_tilt で減速を始め、指はその少し前 (underhand_open_lead) に開く.
 #   STYLE_PENDULUM (振り子投げ): 肘を曲げたまま、机の端の下から肩を振って前上へ離す.
-#   振って投げるときは swing_speed と release_tilt を肩 (tilt) の速さ・角度で指定する.
+#   STYLE_SIDEARM (サイドスロー): 腕を水平に近い姿勢で伸ばし、根元 (pan) で横に振る.
 #
 # 狙って投げる (aim: true):
 #   target (落としたい位置) を渡すと、サーバが実測の表 (boccia_manipulation/config/throw_table.yaml)
-#   から投げ方・振る速さ・離す角度・向きを決める. style, direction, swing_speed, release_tilt は無視する
-#   (STYLE_AUTO なら表のすべての投げ方から、ほかの style なら指定の投げ方から選ぶ).
-#   表の範囲で届かない位置なら、投げずに失敗を返す.
+#   から投げ方・振る速さ・離す角度・向きを決める. direction, swing_speed, release_tilt の指定は使わない.
+#   STYLE_AUTO なら表のすべての投げ方から、ほかの style なら指定の投げ方から選ぶ.
+#   STYLE_SIDEARM を指定した場合は、離す位置と床までの落下時間から計算する.
+#   届かない位置なら、投げずに失敗を返す.
 
 uint8 STYLE_OVERHAND = 0
 uint8 STYLE_UNDERHAND = 1
@@ -30,6 +31,7 @@ uint8 STYLE_AUTO = 2
 # 床の近くで手を前に送り出して離す
 uint8 STYLE_ROLL = 3
 uint8 STYLE_PENDULUM = 4
+uint8 STYLE_SIDEARM = 5
 
 # 投げるボール (ふつうはコートの外の「ボール置き場」にあるもの)
 Ball ball
@@ -43,11 +45,11 @@ bool aim
 # 落としたい位置 (base_link. z は使わない)
 geometry_msgs/Point target
 
-# 投げる向き [rad] (base_link の x 軸から反時計回り. 根元の旋回関節の角度になる)
+# 投げる向き [rad] (base_link の x 軸から反時計回り). STYLE_SIDEARM では離すときの接線の向き
 float64 direction
-# 振る速さ [rad/s] (肩の関節の角速度). STYLE_ROLL では手を送り出す速さ [m/s]
+# 振る速さ [rad/s] (肩の角速度、STYLE_SIDEARM では根元の角速度). STYLE_ROLL は手の速さ [m/s]
 float64 swing_speed
-# 指を開く角度 [rad] (この tilt の角度を通るときに開く. 0 = 腕が真上). STYLE_ROLL では使わない
+# 指を開く角度 [rad] (この tilt の角度を通るときに開く. 0 = 腕が真上). STYLE_ROLL と STYLE_SIDEARM では使わない
 float64 release_tilt
 # 指を開く指令を、計算した時刻よりこれだけ早く出す [s] (指が開くまでの遅れを補う. 0 なら補わない)
 float64 release_lead
@@ -56,7 +58,7 @@ bool success
 string message
 # 投球で指を開く指令を出したら true
 bool released
-# 指が実際に開き始めたときの tilt の角度 [rad]. STYLE_ROLL では 0
+# 指が実際に開き始めたときの tilt の角度 [rad]. STYLE_SIDEARM では pan、STYLE_ROLL では 0
 float64 actual_release_tilt
 # 離した瞬間のボールの位置・速度から計算した、落ちる位置の予想 (base_link)
 # STYLE_ROLL では転がって止まる位置の予想
@@ -66,8 +68,9 @@ geometry_msgs/Point predicted_landing
 uint8 style
 float64 direction
 float64 swing_speed
+# STYLE_SIDEARM では、接線の向きから決めた pan の角度 [rad]
 float64 release_tilt
-# aim: true のとき、表から予想されるばらつき [m] (目標からのずれの目安)
+# aim: true のとき、表から予想されるばらつき [m]. 落下時間から計算した場合は NaN
 float64 expected_spread
 ---
 # 今どの段階か (check / approach / grasp / lift / windup / swing / home)

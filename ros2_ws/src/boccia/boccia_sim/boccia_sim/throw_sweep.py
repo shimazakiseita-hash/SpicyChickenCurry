@@ -12,7 +12,7 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   predicted_x, predicted_y               … 離した瞬間の位置・速度から計算した落下位置
   landing_x, landing_y                   … Gazebo でボールが最初に床に触れた位置
   final_x, final_y                       … 止まった位置
-  style, direction                       … 投げ方 (overhand / underhand / roll / pendulum)、向き [rad]
+  style, direction                       … 投げ方 (overhand / underhand / roll / pendulum / sidearm)、向き [rad]
   apex_z, release_z                      … 床に触れるまでの最高点と、指が開いたときの高さ (どちらも床から [m])
   max_elbow_effort, max_shoulder_effort   … 振っている間の肘と肩の負担の最大値 [Nm]
 狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
@@ -33,7 +33,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import ThrowBall
 from boccia_interfaces.msg import Ball
-from boccia_manipulation.move_ball_server import plan_pendulum
+from boccia_manipulation.move_ball_server import plan_pendulum, plan_sidearm
 from boccia_manipulation.throw_math import ELBOW_JOINT, TILT_JOINT, plan_swing
 from gz.msgs.pose_v_pb2 import Pose_V
 from gz.transport import Node as GzNode
@@ -128,7 +128,8 @@ def mean_available(values):
 
 STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
           'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL,
-          'pendulum': ThrowBall.Goal.STYLE_PENDULUM}
+          'pendulum': ThrowBall.Goal.STYLE_PENDULUM,
+          'sidearm': ThrowBall.Goal.STYLE_SIDEARM}
 
 
 def main():
@@ -137,9 +138,10 @@ def main():
     parser.add_argument('--release-tilts', type=float, nargs='+')
     parser.add_argument('--leads', type=float, nargs='+', default=[0.0])
     parser.add_argument('--repeats', type=int, default=3)
-    parser.add_argument('--direction-deg', type=float, default=0.0)
+    parser.add_argument('--direction-deg', type=float,
+                        help='投げる向き [度] (サイドスローは既定 40、ほかは 0)')
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
-                        help='overhand: 上投げ / underhand: 下投げ / roll: 転がし / pendulum: 振り子投げ')
+                        help='overhand: 上投げ / underhand: 下投げ / roll: 転がし / pendulum: 振り子投げ / sidearm: サイドスロー')
     parser.add_argument('--out', default='')
     parser.add_argument('--world', default='default')
     parser.add_argument('--base-z', type=float, default=1.015)
@@ -148,9 +150,14 @@ def main():
     args, ros_args = parser.parse_known_args()
     roll = args.style == 'roll'
     pendulum = args.style == 'pendulum'
+    sidearm = args.style == 'sidearm'
+    if args.direction_deg is None:
+        args.direction_deg = 40.0 if sidearm else 0.0
+    if args.speeds is None and sidearm:
+        args.speeds = [2.0, 3.5, 4.3]
     if args.speeds is None:
         args.speeds = [2.0, 3.5, 4.3] if pendulum else [0.2, 0.3] if roll else [1.0, 1.5]
-    if roll:
+    if roll or sidearm:
         args.release_tilts = [0.0]
     elif args.release_tilts is None:
         args.release_tilts = [-1.25] if pendulum else [0.0]
@@ -177,6 +184,8 @@ def main():
         keys += ['roll_accel', 'roll_release_after']
     elif pendulum:
         keys += ['pendulum_ready_tilt', 'pendulum_takeback', 'pendulum_accel']
+    elif sidearm:
+        keys += ['sidearm_windup', 'sidearm_accel', 'sidearm_stop']
     settings = params.get_parameters(keys)
     rclpy.spin_until_future_complete(node, settings, timeout_sec=5.0)
     if not settings.done():
@@ -259,6 +268,10 @@ def main():
                     duration = 2 * speed / roll_accel + roll_release_after / speed
                 elif pendulum:
                     duration = plan_pendulum(speed, tilt, *values[3:]).points[-1][0]
+                elif sidearm:
+                    pan_limit = math.radians(157)
+                    duration = plan_sidearm(speed, goal.direction, *values[3:],
+                                            -pan_limit, pan_limit, math.inf).points[-1][0]
                 else:
                     plan = plan_swing(speed, tilt, swing_accel,
                                       margin_after=0.0 if args.style == 'underhand' else 0.15)

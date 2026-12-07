@@ -128,6 +128,12 @@ move_ball_server:
     pendulum_takeback: 0.40     # 構えから肩を引く量 [rad]
     pendulum_accel: 40.0        # 肩の加速・減速 [rad/s^2]
 
+    # サイドスロー (style = SIDEARM). 腕の形を保ち、根元だけを振る
+    sidearm_height: 0.20  # 机の上面からボールの中心まで [m]
+    sidearm_windup: 1.4   # 離す位置から後ろに引く角度 [rad]
+    sidearm_accel: 40.0   # 根元の角加速度 [rad/s^2]
+    sidearm_stop: 0.6     # 離してから止まるまでの最大角度 [rad]
+
     # 転がし (style = ROLL)
     roll_start_reach: 0.20    # 構える位置の根元からの距離 [m]
     roll_clearance: 0.01      # 床とボールの下・指先の間に取る隙間 [m]
