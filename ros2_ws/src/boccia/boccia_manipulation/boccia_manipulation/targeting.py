@@ -23,14 +23,14 @@ from itertools import groupby
 
 import yaml
 
-STYLES = ('overhand', 'underhand', 'roll')
+STYLES = ('overhand', 'underhand', 'roll', 'pendulum')
 
 
 @dataclass
 class TableEntry:
     """向き 0 で投げたときの結果 (同じ条件で何回か投げた平均. 位置は止まった位置か、最初に落ちた位置)."""
 
-    style: str            # 'overhand' (上投げ) / 'underhand' (下投げ) / 'roll' (転がし)
+    style: str            # 上投げ / 下投げ / 転がし / 振り子投げ
     release_tilt: float   # 離す角度 [rad]
     speed: float          # 振る速さ [rad/s]
     forward: float        # 位置の x の平均 [m] (base_link)

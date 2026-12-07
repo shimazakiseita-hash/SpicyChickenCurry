@@ -35,7 +35,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Trigger
 
 STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
-          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL}
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL,
+          'pendulum': ThrowBall.Goal.STYLE_PENDULUM}
 
 
 def inside(x, y, court):
@@ -46,8 +47,8 @@ def inside(x, y, court):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、上投げと下投げは rad/s)')
-    parser.add_argument('--release-tilts', type=float, nargs='+', default=[0.0])
+    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、振って投げるときは rad/s)')
+    parser.add_argument('--release-tilts', type=float, nargs='+')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
                         help='実機の下投げは肘が過負荷になったので、遅い速さだけにすること')
@@ -57,10 +58,13 @@ def main():
     parser.add_argument('--out', default='')
     args, ros_args = parser.parse_known_args()
     roll = args.style == 'roll'
+    pendulum = args.style == 'pendulum'
     if args.speeds is None:
-        args.speeds = [0.2, 0.3] if roll else [1.0, 1.5, 2.0]
+        args.speeds = [2.0, 2.5] if pendulum else [0.2, 0.3] if roll else [1.0, 1.5, 2.0]
     if roll:
         args.release_tilts = [0.0]
+    elif args.release_tilts is None:
+        args.release_tilts = [-1.25] if pendulum else [0.0]
 
     court = yaml.safe_load((Path(get_package_share_directory('boccia_bringup')) / 'config' / 'court.yaml').read_text())
     red = court['team_color'] == 'red'

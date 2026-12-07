@@ -12,7 +12,7 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   predicted_x, predicted_y               … 離した瞬間の位置・速度から計算した落下位置
   landing_x, landing_y                   … Gazebo でボールが最初に床に触れた位置
   final_x, final_y                       … 止まった位置
-  style, direction                       … 投げ方 (overhand / underhand / roll)、向き [rad]
+  style, direction                       … 投げ方 (overhand / underhand / roll / pendulum)、向き [rad]
   apex_z, release_z                      … 床に触れるまでの最高点と、指が開いたときの高さ (どちらも床から [m])
   max_elbow_effort, max_shoulder_effort   … 振っている間の肘と肩の負担の最大値 [Nm]
 狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
@@ -33,6 +33,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import ThrowBall
 from boccia_interfaces.msg import Ball
+from boccia_manipulation.move_ball_server import plan_pendulum
 from boccia_manipulation.throw_math import ELBOW_JOINT, TILT_JOINT, plan_swing
 from gz.msgs.pose_v_pb2 import Pose_V
 from gz.transport import Node as GzNode
@@ -126,18 +127,19 @@ def mean_available(values):
 
 
 STYLES = {'overhand': ThrowBall.Goal.STYLE_OVERHAND,
-          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL}
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'roll': ThrowBall.Goal.STYLE_ROLL,
+          'pendulum': ThrowBall.Goal.STYLE_PENDULUM}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、上投げと下投げは rad/s)')
-    parser.add_argument('--release-tilts', type=float, nargs='+', default=[0.0])
+    parser.add_argument('--speeds', type=float, nargs='+', help='投げる速さ (転がしは m/s、振って投げるときは rad/s)')
+    parser.add_argument('--release-tilts', type=float, nargs='+')
     parser.add_argument('--leads', type=float, nargs='+', default=[0.0])
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--direction-deg', type=float, default=0.0)
     parser.add_argument('--style', choices=list(STYLES), default='overhand',
-                        help='overhand: 上投げ / underhand: 下投げ / roll: 転がし')
+                        help='overhand: 上投げ / underhand: 下投げ / roll: 転がし / pendulum: 振り子投げ')
     parser.add_argument('--out', default='')
     parser.add_argument('--world', default='default')
     parser.add_argument('--base-z', type=float, default=1.015)
@@ -145,10 +147,13 @@ def main():
                         help='1 回ごとに、ボールの軌跡と関節角を <out>.traj<番号>.csv に保存する')
     args, ros_args = parser.parse_known_args()
     roll = args.style == 'roll'
+    pendulum = args.style == 'pendulum'
     if args.speeds is None:
-        args.speeds = [0.2, 0.3] if roll else [1.0, 1.5]
+        args.speeds = [2.0, 3.5, 4.3] if pendulum else [0.2, 0.3] if roll else [1.0, 1.5]
     if roll:
         args.release_tilts = [0.0]
+    elif args.release_tilts is None:
+        args.release_tilts = [-1.25] if pendulum else [0.0]
 
     court_path = Path(get_package_share_directory('boccia_bringup')) / 'config' / 'court.yaml'
     court = yaml.safe_load(court_path.read_text())
@@ -170,6 +175,8 @@ def main():
     keys = ['swing_start_delay', 'swing_accel', 'gripper_holding']
     if roll:
         keys += ['roll_accel', 'roll_release_after']
+    elif pendulum:
+        keys += ['pendulum_ready_tilt', 'pendulum_takeback', 'pendulum_accel']
     settings = params.get_parameters(keys)
     rclpy.spin_until_future_complete(node, settings, timeout_sec=5.0)
     if not settings.done():
@@ -250,6 +257,8 @@ def main():
                 # 「swing」の通知から軌道開始までの待ち時間を除き、軌道の長さだけ測る.
                 if roll:
                     duration = 2 * speed / roll_accel + roll_release_after / speed
+                elif pendulum:
+                    duration = plan_pendulum(speed, tilt, *values[3:]).points[-1][0]
                 else:
                     plan = plan_swing(speed, tilt, swing_accel,
                                       margin_after=0.0 if args.style == 'underhand' else 0.15)

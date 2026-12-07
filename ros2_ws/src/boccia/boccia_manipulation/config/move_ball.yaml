@@ -120,6 +120,14 @@ move_ball_server:
     # 手が減速し始めた瞬間に離れる. そこで減速を離す角度ちょうどから始め、指はその少し前に開いておく [s]
     underhand_open_lead: 0.1
 
+    # 振り子投げ (style = PENDULUM). 肘と手首を固定し、肩だけを振る
+    pendulum_ready_tilt: -1.12  # 構えの肩 [rad]
+    pendulum_elbow: -2.0        # 肘 [rad]
+    pendulum_bend: 0.8          # 手首の曲げ [rad]
+    pendulum_wrist: 1.5708      # 指が左右に開く向き [rad]
+    pendulum_takeback: 0.40     # 構えから肩を引く量 [rad]
+    pendulum_accel: 40.0        # 肩の加速・減速 [rad/s^2]
+
     # 転がし (style = ROLL)
     roll_start_reach: 0.20    # 構える位置の根元からの距離 [m]
     roll_clearance: 0.01      # 床とボールの下・指先の間に取る隙間 [m]
