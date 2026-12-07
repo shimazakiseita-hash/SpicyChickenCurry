@@ -9,11 +9,11 @@
 
 court:
   # コート (長方形) の手前左の角の位置 [m] と、コートの向き [rad] (base_link の x 軸からの角度)
-  origin: {x: 0.15, y: -0.25, z: 0.0}
+  origin: {x: 0.50, y: -0.40, z: 0.0}
   yaw: 0.0
   # コートの大きさ [m] (length: ロボットから遠ざかる向き、width: 左右)
-  length: 0.40
-  width: 0.50
+  length: 0.80
+  width: 0.80
   # コート面の高さ [m] (base_link から見た台の上面。ロボットと同じ台なら 0)
   surface_z: 0.0
 

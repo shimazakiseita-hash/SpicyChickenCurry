@@ -186,6 +186,7 @@ class MoveBallServer(Node):
             ('swing_accel', 5.0), ('swing_start_delay', 0.3),
             ('roll_start_reach', 0.20), ('roll_clearance', 0.01),
             ('roll_accel', 3.0), ('roll_release_after', 0.03),
+            ('roll_settle_time', 0.5),
             # 投げるときの手首 [rad]. 手首を前に 90° 曲げて (throw_bend) 指先を投げる向きに向け、
             # 手のひらがボールを後ろから押すようにする. 指が上向きのままだとボールが手のひらに
             # 乗ったまま離れない. さらに 90° 回して (throw_wrist) 指が左右に開くようにする
@@ -571,17 +572,28 @@ class MoveBallServer(Node):
         stage('lift')
         self.move_hand(ball.x, ball.y, ball.z + p['lift_height'] + p['grasp_height'], True, '持ち上げ')
 
-    def finish_with_error(self, goal_handle, result, error, names):
+    def finish_with_error(self, goal_handle, result, error, names, roll_retreat_z=None):
         """失敗したときの後片付け. MotionError 以外 (想定外の例外) でも必ずアクションを終わらせる."""
-        self.clear_balls(names)
+        if roll_retreat_z is None or not self.p['recover_on_error']:
+            self.clear_balls(names)
         if self.p['recover_on_error']:
             # 手がボールを握ったまま途中で止まっていると、次の動作が始められないので、
             # ボールを離して home に戻る (できなくても、ここでは諦めてエラーだけ返す)
             try:
+                if roll_retreat_z is not None:
+                    time.sleep(self.p['roll_settle_time'])
+                    if self.attached is not None:
+                        self.attach_ball(self.attached, None, 0.0, attach=False)
                 self.set_gripper(self.p['gripper_open'], '後片付け: グリッパーを開く')
+                if roll_retreat_z is not None:
+                    self.lift_after_roll(roll_retreat_z)
+                    self.clear_balls(names)
+                    roll_retreat_z = None
                 self.move_home()
             except Exception as e:   # noqa: BLE001
                 self.get_logger().error(f'後片付けにも失敗しました: {e}')
+                if roll_retreat_z is not None:
+                    self.clear_balls(names)
         if not isinstance(error, MotionError):
             self.get_logger().error(f'想定外のエラー: {error!r}')
             error = MotionError(f'想定外のエラー: {error}')
@@ -897,6 +909,13 @@ class MoveBallServer(Node):
         self.run(self.arm, self.short_params, '転がす高さへの下降', group)
         return traj
 
+    def lift_after_roll(self, height):
+        """送り出しが途中で止まっても、今の手の位置から上に逃げる."""
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            position = scene.current_state.get_global_link_transform(self.p['ee_link'])[:3, 3].copy()
+        if position[2] < height:
+            self.move_hand(position[0], position[1], height, True, '転がしたあとの持ち上げ')
+
     def cancel_late_swing(self, sent):
         try:
             handle = sent.result()
@@ -987,6 +1006,7 @@ class MoveBallServer(Node):
         p = self.p
         obstacles = list(goal.obstacles)
         names, diameter = self.add_obstacles(goal.ball, obstacles)
+        roll_retreat_z = None
         try:
             stage('check')
             if roll:
@@ -1046,6 +1066,7 @@ class MoveBallServer(Node):
             if roll:
                 above = origin + np.array([0.0, 0.0, p['lift_height']])
                 self.move_hand(*above, False, '転がし始める位置の上への移動')
+                roll_retreat_z = above[2]
                 traj = self.prepare_roll(origin, axis, points)
             else:
                 _, q_start = self.arm_joints(direction, plan.start_tilt)
@@ -1097,15 +1118,16 @@ class MoveBallServer(Node):
             result.predicted_landing.z = diameter / 2 + (surface if roll else 0.0)
 
             if roll:
-                raised = origin + axis * points[-1][1]
-                raised[2] += p['lift_height']
+                # コントローラが完了を返したあとも関節が動くと、次の軌道の開始位置がずれる
+                time.sleep(p['roll_settle_time'])
                 stage('lift')
-                self.move_hand(*raised, True, '転がしたあとの持ち上げ')
+                self.lift_after_roll(roll_retreat_z)
+                roll_retreat_z = None
 
             stage('home')
             self.move_home()
         except Exception as e:
-            return self.finish_with_error(goal_handle, result, e, names)
+            return self.finish_with_error(goal_handle, result, e, names, roll_retreat_z)
 
         self.clear_balls(names)
         result.success = True

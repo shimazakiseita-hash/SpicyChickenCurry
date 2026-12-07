@@ -22,6 +22,7 @@
 
 import os
 import tempfile
+import xml.etree.ElementTree as ET
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -35,6 +36,33 @@ from boccia_sim.world import make_world
 
 CAMERA_TOPIC = 'boccia_camera'   # Gazebo の中のカメラのトピック (world.py)
 
+# 根元の後ろ 0.25 m から前 1.55 m、左右に 0.85 m. 台の上面と摩擦は元の台と同じ.
+WIDE_TABLE = """<model name="boccia_wide_table">
+  <static>true</static>
+  <pose>0.65 0 1.0 0 0 0</pose>
+  <link name="top">
+    <collision name="surface">
+      <geometry><box><size>1.80 1.70 0.03</size></box></geometry>
+      <surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface>
+    </collision>
+    <visual name="surface">
+      <geometry><box><size>1.80 1.70 0.03</size></box></geometry>
+      <material><ambient>0.65 0.50 0.34 1</ambient><diffuse>0.65 0.50 0.34 1</diffuse></material>
+    </visual>
+  </link>
+</model>"""
+
+
+def make_wide_world(sdf):
+    """コートとカメラをそのまま残し、台だけ広い一枚板に置き換える."""
+    root = ET.fromstring(sdf)
+    world = root.find('world')
+    table = next(include for include in world.findall('include')
+                 if include.findtext('uri').strip().endswith('/models/Table'))
+    world.remove(table)
+    world.append(ET.fromstring(WIDE_TABLE))
+    return ET.tostring(root, encoding='unicode', xml_declaration=True)
+
 
 def launch_setup(context):
     bringup = get_package_share_directory('boccia_bringup')
@@ -46,8 +74,11 @@ def launch_setup(context):
     use_camera = LaunchConfiguration('camera').perform(context).lower() == 'true'
 
     world = os.path.join(tempfile.gettempdir(), f'boccia_world_{os.getpid()}.sdf')
+    sdf = make_world(court, extrinsics, camera=use_camera, camera_topic=CAMERA_TOPIC, rate=5.0)
+    if LaunchConfiguration('wide_table').perform(context).lower() == 'true':
+        sdf = make_wide_world(sdf)
     with open(world, 'w') as f:
-        f.write(make_world(court, extrinsics, camera=use_camera, camera_topic=CAMERA_TOPIC, rate=5.0))
+        f.write(sdf)
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
@@ -115,5 +146,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'camera', default_value='false',
             description='true: Gazebo の固定カメラの画像からボールを検出する / false: 本当の位置を使う'),
+        DeclareLaunchArgument(
+            'wide_table', default_value='true',
+            description='true: 転がし用の広い台を使う / false: 元の台を使う'),
         OpaqueFunction(function=launch_setup),
     ])
