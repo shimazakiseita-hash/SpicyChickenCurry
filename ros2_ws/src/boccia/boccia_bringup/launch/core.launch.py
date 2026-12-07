@@ -22,6 +22,8 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('use_look', default_value='false'),
         DeclareLaunchArgument('real', default_value='false'),
+        DeclareLaunchArgument('strategy', default_value='rule',
+                              description='試合の作戦: rule (ルール) / learned (MuJoCo で学習した作戦)'),
         DeclareLaunchArgument(
             'with_arm', default_value='true',
             description='false にするとアーム動作 (MoveIt) を起動しない (検出だけ試すとき)'),
@@ -39,6 +41,7 @@ def generate_launch_description():
                  'use_sim_time': use_sim_time,
                  'court_config': os.path.join(bringup, 'config', 'court.yaml'),
                  'use_look': ParameterValue(LaunchConfiguration('use_look'), value_type=bool),
+                 'strategy': LaunchConfiguration('strategy'),
              }]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'manipulation.launch.py')),

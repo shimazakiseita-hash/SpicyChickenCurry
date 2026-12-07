@@ -21,9 +21,11 @@ GUI (match_gui) 用に、状態を /boccia/match_state (JSON) と /boccia/match_
 
 import json
 import math
+from pathlib import Path
 
 import rclpy
 import yaml
+from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import ThrowBall
 from boccia_interfaces.msg import Ball, BallArray
 from geometry_msgs.msg import PointStamped
@@ -35,6 +37,7 @@ from std_srvs.srv import Trigger
 
 from boccia_game.match import HUMAN, ROBOT, closest_distance, match_result, next_thrower
 from boccia_game.selection import choose_game_target, find_jack, inside_rect, unplayed_balls
+from boccia_game.strategy_policy import act, action_to_target, build_observation, load_policy
 
 STYLES = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
           'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
@@ -45,6 +48,7 @@ class MatchNode(Node):
 
     def __init__(self):
         super().__init__('match')
+        policy_path = Path(get_package_share_directory('boccia_game')) / 'policies/strategy_v1.npz'
         for name, default in [
             ('court_config', ''),
             ('robot_balls', 3),
@@ -54,6 +58,8 @@ class MatchNode(Node):
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
             ('settle_time', 3.0),        # 投げたあと、ボールが止まるまで待つ時間 [s]
+            ('strategy', 'rule'),
+            ('strategy_policy', str(policy_path)),
             # 狙う位置の決め方 (game_manager と同じ意味)
             ('jack_standoff', 0.085), ('game_clearance', 0.085), ('throw_roll', 0.08),
             ('throw_min_reach', 0.22), ('throw_max_reach', 0.54), ('pick_max_reach', 0.50),
@@ -71,6 +77,12 @@ class MatchNode(Node):
         red = self.court['team_color'] == 'red'
         self.robot_type = Ball.TYPE_RED if red else Ball.TYPE_BLUE
         self.human_type = Ball.TYPE_BLUE if red else Ball.TYPE_RED
+        self.strategy = self.get_parameter('strategy').value
+        if self.strategy not in ('rule', 'learned'):
+            raise ValueError('strategy には rule または learned を指定してください')
+        self.strategy_policy = None
+        if self.strategy == 'learned':
+            self.strategy_policy = load_policy(self.get_parameter('strategy_policy').value)
 
         self.balls = None          # 最後に見たボール (BallArray)
         self.match = None
@@ -131,6 +143,7 @@ class MatchNode(Node):
             'pause_reason': self.pause_reason,
             'target': self.target,
             'target_reason': self.target_reason,
+            'strategy': self.strategy,
             'robot_throws': match.get('robot_throws', 0),
         }
         self.state_pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
@@ -350,18 +363,39 @@ class MatchNode(Node):
 
     def robot_throw(self, balls, ball, jack, human_d):
         jack_xy = (jack.position.x, jack.position.y)
-        target = choose_game_target(
-            jack_xy, balls, self.get_parameter('jack_standoff').value,
-            self.get_parameter('game_clearance').value, self.court_rect,
-            (self.get_parameter('throw_min_reach').value, self.get_parameter('throw_max_reach').value),
-            roll=self.get_parameter('throw_roll').value)
+        reach = (self.get_parameter('throw_min_reach').value,
+                 self.get_parameter('throw_max_reach').value)
+        target = None
+        fallback = ''
+        if self.strategy == 'learned':
+            robot_xys = [(b.position.x, b.position.y) for b in balls if b.type == self.robot_type]
+            human_xys = [(b.position.x, b.position.y) for b in balls if b.type == self.human_type]
+            obs = build_observation(
+                jack_xy, robot_xys, human_xys, self.robot_left, self.match['human_left'],
+                self.match['first'] == ROBOT, court_rect=self.court_rect)
+            learned_target = tuple(map(float, action_to_target(act(self.strategy_policy, obs), jack_xy)))
+            distance = math.hypot(*learned_target)
+            # 届く範囲の端では、浮動小数点の丸めで少しずれることがある.
+            if (inside_rect(*learned_target, self.court_rect)
+                    and reach[0] - 1e-12 <= distance <= reach[1] + 1e-12):
+                target = learned_target
+            else:
+                fallback = '学習した作戦の狙いが届かないので、ルールの作戦: '
+                self.get_logger().warn(f'{fallback}狙いを選び直します')
+        learned = target is not None
+        if not learned:
+            target = choose_game_target(
+                jack_xy, balls, self.get_parameter('jack_standoff').value,
+                self.get_parameter('game_clearance').value, self.court_rect, reach,
+                roll=self.get_parameter('throw_roll').value)
         if target is None:
             self.pause('ジャックのまわりに狙える場所がありません')
             return
         self.target = target
         target_distance = math.dist(target, jack_xy)
-        self.target_reason = f'ジャックから {target_distance * 100:.1f} cm。'
-        if math.isfinite(human_d):
+        prefix = '学習した作戦: ' if learned else fallback
+        self.target_reason = f'{prefix}ジャックから {target_distance * 100:.1f} cm。'
+        if not learned and math.isfinite(human_d):
             if target_distance < human_d:
                 self.target_reason += f'人の一番近い球 ({human_d * 100:.1f} cm) より近くを狙います。'
             else:

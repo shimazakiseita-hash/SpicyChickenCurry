@@ -1,4 +1,5 @@
 import os
+from glob import glob
 
 from setuptools import find_packages, setup
 
@@ -16,6 +17,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/policies', sorted(glob('policies/*.npz'))),
     ] + web_files,
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},

@@ -134,3 +134,38 @@ def test_next_thrower_matches_ros(monkeypatch):
                     env.tie_tolerance = 0.015
                     assert env.who_next() == ros_next(*args, tie_tolerance=0.015)
                     env.tie_tolerance = 0.0
+
+
+def test_exported_policy_matches_training(monkeypatch):
+    import pickle
+
+    from stable_baselines3 import PPO
+
+    game_dir = ROOT / 'ros2_ws/src/boccia/boccia_game'
+    monkeypatch.syspath_prepend(str(game_dir))
+    strategy = pytest.importorskip('boccia_game.strategy_policy', exc_type=ImportError)
+    run = ROOT / 'mujoco/runs/strategy_20261130_134101'
+    if not (run / 'model.zip').is_file() or not (run / 'vecnormalize.pkl').is_file():
+        pytest.skip('比較に使う学習結果がありません')
+
+    model = PPO.load(run / 'model.zip', device='cpu')
+    with (run / 'vecnormalize.pkl').open('rb') as f:
+        normalizer = pickle.load(f)
+    policy = strategy.load_policy(game_dir / 'policies/strategy_v1.npz')
+
+    env = BocciaStrategyEnv()
+    env.first = 'human'
+    jack = (0.40, 0.02)
+    robot = [(0.30, 0.04), (0.43, 0.02)]
+    human = [(0.60, 0.01), (0.41, -0.05)]
+    env.set_ball(JACK, (*jack, env.court['jack_radius']))
+    env.thrown = {RED: [1, 2], BLUE: [4, 5]}
+    for i, xy in zip((1, 2, 4, 5), robot + human):
+        env.set_ball(i, (*xy, env.court['radius']))
+
+    obs = strategy.build_observation(jack, robot, human, env.left(RED), env.left(BLUE), False)
+    np.testing.assert_array_equal(obs, env.observation())
+    expected, _ = model.predict(normalizer.normalize_obs(env.observation()), deterministic=True)
+    action = strategy.act(policy, obs)
+    np.testing.assert_allclose(action, expected, atol=1e-5, rtol=0)
+    np.testing.assert_allclose(strategy.action_to_target(action, jack), env.action_to_target(action))

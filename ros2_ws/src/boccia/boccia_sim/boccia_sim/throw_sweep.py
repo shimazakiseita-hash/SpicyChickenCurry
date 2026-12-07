@@ -13,6 +13,8 @@ boccia_bringup の gazebo.launch.py を起動した状態で使う (MoveBall / T
   landing_x, landing_y                   … Gazebo でボールが最初に台に触れた位置
   final_x, final_y                       … 止まった位置
   style, direction                       … 投げ方 (overhand / underhand)、向き [rad]
+  apex_z, release_z                      … 台に触れるまでの最高点と、指が開いたときの高さ [m]
+  max_elbow_effort, max_shoulder_effort   … 振っている間の肘と肩の負担の最大値 [Nm]
 狙って投げるための表 (throw_table.yaml) は、この CSV から make_throw_table で作る.
 最後に、条件ごとに落下位置の平均・ばらつき (標準偏差)・予想とのずれを表示する.
 """
@@ -31,15 +33,19 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import ThrowBall
 from boccia_interfaces.msg import Ball
+from boccia_manipulation.throw_math import ELBOW_JOINT, TILT_JOINT, plan_swing
 from gz.msgs.pose_v_pb2 import Pose_V
 from gz.transport import Node as GzNode
 from rclpy.action import ActionClient
 from rclpy.parameter import Parameter
+from rclpy.parameter_client import AsyncParameterClient
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 
 from boccia_sim.gazebo_ball_spawner import GazeboBallSpawner
 
 BALL_NAME = 'boccia_ball_1_red'
+FINGER_JOINT = 'crane_x7_gripper_finger_a_joint'
 # 置き直すボール以外の、gazebo_ball_spawner が置いたかもしれないボール (最初に全部取り除く)
 OTHER_BALLS = [f'boccia_ball_{i}_{kind}' for i in range(1, 9) for kind in ('jack', 'red', 'blue')
                if f'boccia_ball_{i}_{kind}' != BALL_NAME]
@@ -87,6 +93,26 @@ def find_landing(samples, radius, high=0.15, touch=0.005):
     return math.nan, math.nan
 
 
+def flight_measurements(samples, release_time, contact_z):
+    """指が開いた時刻に近い高さと、そこから最初に台に触れるまでの記録を返す."""
+    if release_time is None or not samples:
+        return math.nan, math.nan
+    release_z = min(samples, key=lambda sample: abs(sample[0] - release_time))[3]
+    apex_z = -math.inf
+    for stamp, _, _, z in samples:
+        if stamp < release_time:
+            continue
+        apex_z = max(apex_z, z)
+        if z <= contact_z:
+            return apex_z, release_z
+    return math.nan, release_z
+
+
+def mean_available(values):
+    values = [value for value in values if math.isfinite(value)]
+    return sum(values) / len(values) if values else math.nan
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--speeds', type=float, nargs='+', default=[1.0, 1.5])
@@ -107,13 +133,25 @@ def main():
     court = yaml.safe_load(court_path.read_text())
     supply = court['supply']
     radius = court['ball']['diameter'] / 2
+    contact_z = court['court']['surface_z'] + radius + 0.005
     out = Path(args.out or f'throw_sweep_{datetime.now():%Y%m%d_%H%M%S}.csv')
 
     rclpy.init(args=ros_args)
-    node = rclpy.create_node('throw_sweep')
+    node = rclpy.create_node('throw_sweep', parameter_overrides=[Parameter('use_sim_time', value=True)])
     client = ActionClient(node, ThrowBall, '/boccia/throw_ball')
     if not client.wait_for_server(timeout_sec=30.0):
         raise SystemExit('/boccia/throw_ball サーバが見つかりません (gazebo.launch.py を起動してください)')
+
+    params = AsyncParameterClient(node, '/move_ball_server')
+    if not params.wait_for_services(timeout_sec=5.0):
+        raise SystemExit('投球サーバの設定を読めません')
+    settings = params.get_parameters(['swing_start_delay', 'swing_accel', 'gripper_holding'])
+    rclpy.spin_until_future_complete(node, settings, timeout_sec=5.0)
+    if not settings.done():
+        raise SystemExit('投球サーバの設定を読むのに時間がかかりすぎました')
+    swing_delay, swing_accel, holding = (value.double_value for value in settings.result().values)
+    # サーバが実際に指が開いた角度を測るときと同じしきい値を使う.
+    open_threshold = holding + 0.05
 
     # ボール置き場に赤ボール 1 個だけを置くシナリオ (毎回これで置き直す)
     scenario = out.with_suffix('.scenario.yaml')
@@ -124,13 +162,16 @@ def main():
         Parameter('world', value=args.world), Parameter('base_z_in_gazebo', value=args.base_z),
         Parameter('remove_models', value=['wood_cube_5cm'] + OTHER_BALLS)])
     tracker = BallTracker(args.world, args.base_z)
-    joints = []   # (受け取った時刻 [s], tilt, finger)  --save-traj のときだけ使う
-    if args.save_traj:
-        def on_joints(msg):
-            pos = dict(zip(msg.name, msg.position))
-            joints.append((time.monotonic(), pos.get('crane_x7_shoulder_revolute_part_tilt_joint'),
-                           pos.get('crane_x7_gripper_finger_a_joint')))
-        node.create_subscription(JointState, '/joint_states', on_joints, 100)
+    joints = []
+
+    def on_joints(msg):
+        pos = dict(zip(msg.name, msg.position))
+        effort = dict(zip(msg.name, msg.effort))
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        joints.append((time.monotonic(), stamp, pos.get(TILT_JOINT), pos.get(FINGER_JOINT),
+                       effort.get(ELBOW_JOINT, math.nan), effort.get(TILT_JOINT, math.nan)))
+
+    node.create_subscription(JointState, '/joint_states', on_joints, qos_profile_sensor_data)
 
     rows = []
     conditions = list(itertools.product(args.speeds, args.release_tilts, args.leads))
@@ -139,7 +180,8 @@ def main():
         writer = csv.writer(f)
         writer.writerow(['speed', 'release_tilt', 'lead', 'repeat', 'success', 'actual_release_tilt',
                          'predicted_x', 'predicted_y', 'landing_x', 'landing_y', 'final_x', 'final_y',
-                         'style', 'direction', 'message'])
+                         'style', 'direction', 'message', 'apex_z', 'release_z',
+                         'max_elbow_effort', 'max_shoulder_effort'])
         n = 0
         for (speed, tilt, lead), repeat in itertools.product(conditions, range(args.repeats)):
             n += 1
@@ -155,7 +197,14 @@ def main():
             goal.swing_speed, goal.release_tilt, goal.release_lead = speed, tilt, lead
             goal.style = (ThrowBall.Goal.STYLE_UNDERHAND if args.style == 'underhand'
                           else ThrowBall.Goal.STYLE_OVERHAND)
-            future = client.send_goal_async(goal)
+            swing_stage = None
+
+            def on_feedback(msg):
+                nonlocal swing_stage
+                if msg.feedback.stage == 'swing':
+                    swing_stage = (time.monotonic(), node.get_clock().now().nanoseconds * 1e-9)
+
+            future = client.send_goal_async(goal, feedback_callback=on_feedback)
             rclpy.spin_until_future_complete(node, future)
             res_future = future.result().get_result_async()
             rclpy.spin_until_future_complete(node, res_future, timeout_sec=180.0)
@@ -164,6 +213,25 @@ def main():
             while time.monotonic() < end:
                 rclpy.spin_once(node, timeout_sec=0.05)
             samples = tracker.get()
+            release_time = None
+            max_elbow = max_shoulder = math.nan
+            if swing_stage is not None and res and (res.success or getattr(res, 'released', False)):
+                stage_time, stage_stamp = swing_stage
+                release_time = next((t for t, _, _, finger, _, _ in joints
+                                     if t >= stage_time and finger is not None
+                                     and finger > open_threshold), None)
+                # 「swing」の通知から軌道開始までの待ち時間を除き、軌道の長さだけ測る.
+                plan = plan_swing(speed, tilt, swing_accel,
+                                  margin_after=0.0 if args.style == 'underhand' else 0.15)
+                start = stage_stamp + swing_delay
+                finish = start + plan.points[-1][0]
+                efforts = [(abs(elbow), abs(shoulder)) for _, stamp, _, _, elbow, shoulder in joints
+                           if start <= stamp <= finish]
+                max_elbow = max((elbow for elbow, _ in efforts if math.isfinite(elbow)),
+                                default=math.nan)
+                max_shoulder = max((shoulder for _, shoulder in efforts if math.isfinite(shoulder)),
+                                   default=math.nan)
+            apex_z, release_z = flight_measurements(samples, release_time, contact_z)
             land = find_landing(samples, radius)
             final = samples[-1][1:3] if samples else (math.nan, math.nan)
             ok = bool(res and res.success)
@@ -171,7 +239,8 @@ def main():
                    res.actual_release_tilt if res else math.nan,
                    res.predicted_landing.x if res else math.nan,
                    res.predicted_landing.y if res else math.nan,
-                   *land, *final, args.style, goal.direction, res.message if res else 'タイムアウト']
+                   *land, *final, args.style, goal.direction, res.message if res else 'タイムアウト',
+                   apex_z, release_z, max_elbow, max_shoulder]
             writer.writerow(row)
             f.flush()
             if args.save_traj:
@@ -179,28 +248,33 @@ def main():
                     tw = csv.writer(tf)
                     tw.writerow(['source', 't', 'a', 'b', 'c'])   # ball: x y z / joint: tilt finger
                     tw.writerows(['ball', *smp] for smp in samples)
-                    tw.writerows(['joint', t, tilt_, finger, ''] for t, tilt_, finger in joints)
+                    tw.writerows(['joint', t, tilt_, finger, ''] for t, _, tilt_, finger, _, _ in joints)
             rows.append(row)
             print(f'[{n}/{total}] 速さ {speed} 離す角度 {tilt:+.2f} lead {lead}: '
                   f'落下 ({land[0]:.3f}, {land[1]:.3f}) 予想 ({row[6]:.3f}, {row[7]:.3f}) '
-                  f'実際に開いた角度 {row[5]:+.3f}' + ('' if ok else f'  失敗: {row[-1]}'),
+                  f'実際に開いた角度 {row[5]:+.3f}' + ('' if ok else f'  失敗: {row[14]}'),
                   flush=True)
 
     print(f'\n記録: {out}')
     print('条件ごとの落下位置 (成功した回のみ):')
-    print(' 速さ  離す角度  lead | 回数 | 平均 x   平均 y  | ばらつき x  y [cm] | 予想とのずれ x  y [cm] | 開いた角度の平均')
+    print(' 速さ  離す角度  lead | 回数 | 平均 x   平均 y  | ばらつき x  y [cm] | 予想とのずれ x  y [cm] | '
+          '開いた角度の平均 | 最高点の平均 [m] | 肘の最大負担の平均 [Nm]')
     for speed, tilt, lead in conditions:
-        sel = [r for r in rows if r[0] == speed and r[1] == tilt and r[2] == lead and r[4]
-               and not math.isnan(r[8])]
+        successful = [r for r in rows if r[:3] == [speed, tilt, lead] and r[4]]
+        sel = [r for r in successful if not math.isnan(r[8])]
+        apex_mean = mean_available(r[15] for r in successful)
+        elbow_mean = mean_available(r[17] for r in successful)
         if not sel:
-            print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} |  0   | (成功なし)')
+            print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} |  0   | 落下位置なし | '
+                  f'{apex_mean:.3f} | {elbow_mean:.3f}')
             continue
         k = len(sel)
         mean = lambda i: sum(r[i] for r in sel) / k                     # noqa: E731
         std = lambda i: math.sqrt(sum((r[i] - mean(i)) ** 2 for r in sel) / k)  # noqa: E731
         print(f' {speed:4.2f}  {tilt:+.2f}   {lead:4.2f} | {k:3d}  | {mean(8):6.3f}  {mean(9):6.3f} | '
               f'{100 * std(8):6.1f} {100 * std(9):5.1f}       | {100 * (mean(8) - mean(6)):+6.1f} '
-              f'{100 * (mean(9) - mean(7)):+5.1f}          | {mean(5):+.3f}')
+              f'{100 * (mean(9) - mean(7)):+5.1f}          | {mean(5):+.3f} | '
+              f'{apex_mean:.3f} | {elbow_mean:.3f}')
 
     tracker.close()
     spawner.destroy_node()
