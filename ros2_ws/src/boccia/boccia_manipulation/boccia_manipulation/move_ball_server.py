@@ -64,7 +64,7 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from boccia_manipulation import targeting
-from boccia_manipulation.throw_math import (ELBOW_JOINT, PAN_JOINT, ThrowStyle,
+from boccia_manipulation.throw_math import (TILT_JOINT,ELBOW_JOINT,PAN_JOINT,WRIST_BEND_JOINT,WRIST_JOINT,ThrowStyle,
                                             plan_swing, predict_landing, throw_joint_angles)
 
 # グリッパーを真下に向ける姿勢 (roll, pitch) [deg]. yaw (真下を向いたままの回転) は場面ごとに選ぶ.
@@ -226,7 +226,7 @@ class MoveBallServer(Node):
         self.create_subscription(JointState, '/joint_states', self.on_joint_states, 50,
                                  callback_group=group)
         self.get_logger().info('MoveBall / ThrowBall アクションサーバを起動しました')
-
+ 
     # ---- MoveIt の準備 ----
 
     def plan_params(self, namespace):
@@ -393,31 +393,25 @@ class MoveBallServer(Node):
         target_rot = self.hand_rotation()
         q = start.copy()
         self.get_logger().warning(f'IK初期関節角 start={start}')
+
         for _ in range(IK_MAX_ITERATIONS):
             state.set_joint_group_positions(group, q)
             state.update()
             tf = state.get_global_link_transform(ee)
-        if _ == 0:
-         self.get_logger().warning(
-        f'IK位置確認: '
-        f'現在手先位置={tf[:3, 3]}, '
-        f'目標位置={target_pos}, '
-        f'差分={target_pos - tf[:3, 3]}'
-       )
-        pos_err = target_pos - tf[:3, 3]
-        rot_err = (target_rot * Rotation.from_matrix(tf[:3, :3]).inv()).as_rotvec()
-        if np.linalg.norm(pos_err) < IK_POS_TOLERANCE and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE:
+            pos_err = target_pos - tf[:3, 3]
+            rot_err = (target_rot * Rotation.from_matrix(tf[:3, :3]).inv()).as_rotvec()
+            if np.linalg.norm(pos_err) < IK_POS_TOLERANCE and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE:
                 return q
-        err = np.concatenate([pos_err, rot_err])
-        err *= min(1.0, IK_MAX_STEP / np.linalg.norm(err))   # 1 回に大きく動きすぎない
-        jac = state.get_jacobian(group, np.zeros(3))          # 6 x 7 (上 3 行が並進、下 3 行が回転)
-        q = q + jac.T @ np.linalg.solve(jac @ jac.T + IK_DAMPING**2 * np.eye(6), err)
-        q = np.clip(q, self.joint_low, self.joint_high)
-        self.get_logger().warning(
+            err = np.concatenate([pos_err, rot_err])
+            err *= min(1.0, IK_MAX_STEP / np.linalg.norm(err))   # 1 回に大きく動きすぎない
+            jac = state.get_jacobian(group, np.zeros(3))          # 6 x 7 (上 3 行が並進、下 3 行が回転)
+            q = q + jac.T @ np.linalg.solve(jac @ jac.T + IK_DAMPING**2 * np.eye(6), err)
+            q = np.clip(q, self.joint_low, self.joint_high)
+            self.get_logger().warning(
     f'IK未収束: pos_err={np.linalg.norm(pos_err):.4f}, '
     f'rot_err={np.linalg.norm(rot_err):.4f}, '
     f'q={q}'
-    )
+            )
         return None
 
     def hand_collides(self, xy, z, yaw, finger_angle):
@@ -505,9 +499,6 @@ class MoveBallServer(Node):
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(configuration_name='home')
         self.run_free('home への移動')
-    def throw_ready(self):
-        self.arm.set_goal_state(configuration_name='throw_ready')
-        self.run_free('投球準備姿勢への移動')
     def set_gripper(self, angle, what):
         self.gripper.set_start_state_to_current_state()
         state = RobotState(self.moveit.get_robot_model())
@@ -715,12 +706,18 @@ class MoveBallServer(Node):
       elbow_ref=p['underhand_elbow_ref'],
       elbow_ratio=p['underhand_elbow_ratio'])
 
-    def arm_joints(self, direction, elbow):
-        """投げる姿勢の関節角 (今の投げ方 self.style で、肘 = elbow のとき)."""
-        names = self.moveit.get_robot_model().get_joint_model_group(
-            self.p['arm_group']).active_joint_model_names
-        angles = throw_joint_angles(self.style, direction, elbow)
-        return names, np.array([angles.get(n, 0.0) for n in names])
+    def arm_joints(self, direction, shoulder, elbow, wrist):
+     """投げる姿勢の関節角を計算する."""
+
+     names = self.moveit.get_robot_model().get_joint_model_group(
+          self.p['arm_group']).active_joint_model_names
+
+     angles = throw_joint_angles(self.style, direction, elbow)
+     angles[TILT_JOINT] = shoulder
+     angles[ELBOW_JOINT] = elbow
+     angles[WRIST_BEND_JOINT] = wrist
+
+     return names, np.array([angles.get(n, 0.0) for n in names])
 
     def ball_center(self, direction, elbow):
         """投げる姿勢で握っているボールの中心の位置 (base_link). 指の向き (gripper の z 軸) に grasp_height 先."""
@@ -743,25 +740,72 @@ class MoveBallServer(Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def send_swing(self, direction, plan):
-        """振りをコントローラに直接送る. 振り始める時刻 [s] (このノードの時計) を返す."""
-        names, _ = self.arm_joints(direction, 0.0)
-        traj = JointTrajectory()
-        traj.joint_names = list(names)
-        start = self.now_s() + self.p['swing_start_delay']   # 少し先の時刻から始めて、離す時刻を決めやすくする
-        traj.header.stamp = Time(nanoseconds=int(start * 1e9)).to_msg()
-        for t, elbow, vel in plan.points:
-            _, q = self.arm_joints(direction, elbow)
-            v = np.zeros(len(names))
-            v[names.index(ELBOW_JOINT)] =-self.style.elbow_ratio * vel
-            sec = int(t)
-            traj.points.append(JointTrajectoryPoint(
-                positions=q.tolist(), velocities=v.tolist(),
-                time_from_start=Duration(sec=sec, nanosec=int((t - sec) * 1e9))))
-        goal = FollowJointTrajectory.Goal(trajectory=traj)
-        if not self.arm_client.wait_for_server(timeout_sec=5.0):
-            raise MotionError('アームのコントローラに接続できません')
-        future = self.arm_client.send_goal_async(goal)
-        return start, future
+     """振りをコントローラに直接送る.
+    振り始める時刻 [s] (このノードの時計) を返す.
+    """
+
+     names, _ = self.arm_joints(direction, 0.0, 0.0, 0.0)
+
+     traj = JointTrajectory()
+     traj.joint_names = list(names)
+
+     # 軌道開始時刻
+     start = self.now_s() + self.p['swing_start_delay']
+
+     traj.header.stamp = Time(
+         nanoseconds=int(start * 1e9)
+     ).to_msg()
+
+     # 投球軌道を登録
+     for (
+        t,
+        tilt,
+        elbow,
+        wrist,
+        tilt_vel,
+        elbow_vel,
+        wrist_vel
+     ) in plan.points:
+
+        # 関節角度から各関節の目標位置を作成
+        _, q = self.arm_joints(
+            direction,
+            tilt,
+            elbow,
+            wrist
+        )
+
+        # 各関節の速度
+        v = np.zeros(len(names))
+
+        v[names.index(TILT_JOINT)] = tilt_vel
+        v[names.index(ELBOW_JOINT)] = elbow_vel
+        v[names.index(WRIST_BEND_JOINT)] = wrist_vel
+
+        sec = int(t)
+
+        point = JointTrajectoryPoint(
+            positions=q.tolist(),
+            velocities=v.tolist(),
+            time_from_start=Duration(
+                sec=sec,
+                nanosec=int((t - sec) * 1e9)
+            )
+        )
+
+        traj.points.append(point)
+
+     # 軌道をコントローラに送信
+     goal = FollowJointTrajectory.Goal(
+        trajectory=traj
+     )
+
+     if not self.arm_client.wait_for_server(timeout_sec=5.0):
+        raise MotionError('アームのコントローラに接続できません')
+
+     future = self.arm_client.send_goal_async(goal)
+
+     return start, future
 
     def open_gripper_now(self):
         goal = ParallelGripperCommand.Goal()
@@ -804,11 +848,11 @@ class MoveBallServer(Node):
         result.direction, result.swing_speed = chosen.direction, chosen.speed
         result.release_tilt, result.expected_spread = chosen.release_tilt, chosen.spread
         return None
-
     def execute_throw(self, goal_handle):
         goal = goal_handle.request
         ball = goal.ball.position
         result = ThrowBall.Result()
+        self.get_logger().info('投球準備姿勢への移動が完了しました')
         if goal.aim:
             error = self.choose_aim(goal, result)
             if error:
@@ -823,9 +867,14 @@ class MoveBallServer(Node):
         else:
             result.style, result.direction = goal.style, goal.direction
             result.swing_speed = goal.swing_speed
-            result.release_tilt = goal.release_tilt
-        # ここから下は result に入れた投げ方を使う
-        direction, speed, release_elbow = result.direction, result.swing_speed, result.release_tilt
+            result.release_elbow = goal.release_elbow
+
+            # ここから下は result に入れた投げ方を使う
+            direction, speed, release_elbow = (
+            result.direction,
+            result.swing_speed,
+            result.release_elbow
+            )
         underhand = result.style == ThrowBall.Goal.STYLE_UNDERHAND
         aimed = f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) を狙う, ' if goal.aim else ''
         self.get_logger().info(
@@ -868,9 +917,8 @@ class MoveBallServer(Node):
 
             stage('windup')   # 腕をまっすぐ上に伸ばし、後ろに倒した姿勢 (振り始め) へ
             _, q_start = self.arm_joints(direction, plan.start_elbow)
-            # Homeから投球準備姿勢へ移動
-            stage('throw_ready')
-            self.throw_ready()
+            self.run_free('振り始めの姿勢への移動')
+            self.get_logger().info('振り始め姿勢への移動が完了しました')
             stage('swing')
             start, sent = self.send_swing(direction, plan)
             release_at = (start + plan.release_time - goal.release_lead
