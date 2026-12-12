@@ -1,41 +1,7 @@
-"""ボールをつかんで目標位置へ置く・押し出すアクションサーバ (MoveIt / moveit_py を使う).
-
-アクション: /boccia/move_ball (boccia_interfaces/action/MoveBall)
-
-動作の流れ (MODE_PLACE):
-  check     : 動き出す前に、つかむ・置く (・押す) ときの手が他のボールなどに当たらない
-              手首の向きを決める. 見つからなければ何もせずに中止する
-  approach  : グリッパーを開き、ボールの真上 (approach_height) へ移動      … 自由な移動
-  grasp     : 真下へ下ろして (grasp_height) グリッパーを閉じる             … 短い移動
-  lift      : 真上へ持ち上げる (lift_height)                               … 短い移動
-  transport : 目標位置の真上へ移動                                         … 自由な移動
-  release   : 下ろしてグリッパーを開く                                     … 短い移動
-  retreat   : 真上へ逃げて、home 姿勢に戻る                                 … 短い移動 + 自由な移動
-
-自由な移動: OMPL で、障害物 (台) を避ける経路を探す.
-短い移動:   目標の手先姿勢になる関節角を「今の関節角」から少しずつ探し (solve_ik_near)、
-            Pilz PTP で各関節をまっすぐ動かす. 近い関節角どうしなので、手先はほぼ直線に動く.
-            手先が真下を向く姿勢は特異姿勢 (手首の軸がそろう) に近く、普通の逆運動学や
-            Pilz LIN だと遠い関節角に飛んで失敗することがあるため、この方法にしている.
-
-MODE_PUSH は、目標の push_distance 手前にボールを置いたあと (place と同じ動作)、
-グリッパーを閉じてボールの後ろ (push_standoff) に手を下ろし、目標方向へ直線で押し出す.
-押す向きは「ロボットの根元 → 目標」の向き (ロボットから遠ざかる向き).
-
-他のボール (goal.obstacles) は MoveIt に球の障害物として教える. 動かすボールは、つかむまでは
-障害物、つかんでから離すまでは「手に付いた物」として扱う (運ぶ途中のボールも他に当てない).
-
-アクション /boccia/throw_ball (ThrowBall) は投球. aim: true なら、落としたい位置 (target) から
-実測の表 (config/throw_table.yaml) で投げ方を決める (計算は targeting.py).
-
-ボールの位置 (goal.ball.position) は planning_frame (base_link) の座標で渡すこと.
-目標 (goal.target) は goal.target_frame の座標 (空なら planning_frame).
-
-起動には MoveIt の設定 (robot_description など) が必要なので、
-boccia_bringup/launch/manipulation.launch.py から起動すること.
-"""
+"""ボールをつかんで移動・投球するアクションサーバ."""
 
 import collections
+import math
 import os
 import threading
 import time
@@ -43,6 +9,7 @@ import time
 import numpy as np
 import rclpy
 import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import MoveBall, ThrowBall
 from builtin_interfaces.msg import Duration
@@ -64,35 +31,44 @@ from tf2_ros import Buffer, TransformListener
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from boccia_manipulation import targeting
-from boccia_manipulation.throw_math import (TILT_JOINT,ELBOW_JOINT,PAN_JOINT,WRIST_BEND_JOINT,WRIST_JOINT,ThrowStyle,
-                                            plan_swing, predict_landing, throw_joint_angles)
+from boccia_manipulation.throw_math import (
+    TILT_JOINT,
+    ELBOW_JOINT,
+    PAN_JOINT,
+    WRIST_BEND_JOINT,
+    WRIST_JOINT,
+    WRIST_FIXED_ANGLE,
+    link1,
+    link2,
+    plan_swing,
+    predict_landing,
+)
 
-# グリッパーを真下に向ける姿勢 (roll, pitch) [deg]. yaw (真下を向いたままの回転) は場面ごとに選ぶ.
-# 指は gripper_base_link の x 軸方向に開くので、yaw [deg] のとき指が開く向きは
-# base_link で (cos yaw, sin yaw). 既定の -90° は crane_x7_examples_py の pick_and_place と同じ
+
 DOWNWARD_ROLL_PITCH_DEG = (-180.0, 0.0)
 DEFAULT_YAW_DEG = -90.0
-# 手首の向きを決めるとき、これより遠いボールは気にしない [m]
+
 YAW_SEARCH_RADIUS = 0.12
-# MoveIt に教えるボールの球を、本物よりこれだけ大きくする [m] (余裕)
 BALL_COLLISION_MARGIN = 0.005
-# 手首の向きの候補を、最初に選んだ向きからこの刻みで試す [deg]
 YAW_SEARCH_STEP_DEG = 15.0
-# グリッパーの中で、運ぶボールに触れてよいリンク
-GRIPPER_LINKS = ['crane_x7_gripper_base_link', 'crane_x7_gripper_finger_a_link',
-                 'crane_x7_gripper_finger_b_link']
-# 動かす (つかむ・投げる) ボールの、MoveIt での名前
+
+GRIPPER_LINKS = [
+    'crane_x7_gripper_base_link',
+    'crane_x7_gripper_finger_a_link',
+    'crane_x7_gripper_finger_b_link',
+]
+
 MOVING_BALL = 'boccia_moving_ball'
 FINGER_JOINT = 'crane_x7_gripper_finger_a_joint'
-# 「短い移動」で許す関節角の変化の最大値 [rad]. これより大きいと別の姿勢に飛んだとみなす
+
 MAX_SHORT_MOVE_JOINT_CHANGE = 0.8
-# solve_ik_near の設定: 繰り返し回数、許容誤差 [m] [rad]、1 回の最大の動き、減衰
+
 IK_MAX_ITERATIONS = 300
 IK_POS_TOLERANCE = 0.0005
 IK_ROT_TOLERANCE = 0.005
 IK_MAX_STEP = 0.02
 IK_DAMPING = 0.05
-# 関節の可動範囲の端から、これだけ内側までしか使わない [rad]
+
 JOINT_LIMIT_MARGIN = 0.02
 
 
@@ -101,20 +77,31 @@ class MotionError(Exception):
 
 
 def normalize_yaw_deg(yaw):
-    """指は左右対称なので yaw は 180° ごとに同じ. (-180, 0] にそろえる (既定の -90° に近い側)."""
     return (yaw % 180.0) - 180.0 if yaw % 180.0 != 0 else 0.0
 
 
 def choose_yaw_deg(xy, obstacles):
-    """xy の近くにあるボールに指が当たらないよう、指が開く向きを「一番近いボールの向き」と直角にする."""
-    nearest, best = None, YAW_SEARCH_RADIUS
+    nearest = None
+    best = YAW_SEARCH_RADIUS
+
     for ball in obstacles:
-        d = np.hypot(ball.position.x - xy[0], ball.position.y - xy[1])
+        d = np.hypot(
+            ball.position.x - xy[0],
+            ball.position.y - xy[1],
+        )
         if d < best:
-            nearest, best = ball, d
+            nearest = ball
+            best = d
+
     if nearest is None:
         return DEFAULT_YAW_DEG
-    angle = np.degrees(np.arctan2(nearest.position.y - xy[1], nearest.position.x - xy[0]))
+
+    angle = np.degrees(
+        np.arctan2(
+            nearest.position.y - xy[1],
+            nearest.position.x - xy[0],
+        )
+    )
     return normalize_yaw_deg(angle + 90.0)
 
 
@@ -122,376 +109,552 @@ class MoveBallServer(Node):
 
     def __init__(self):
         super().__init__('move_ball_server')
+
         defaults = [
-            ('arm_group', 'arm'), ('gripper_group', 'gripper'),
-            ('ee_link', 'crane_x7_gripper_base_link'), ('planning_frame', 'base_link'),
-            ('approach_height', 0.13), ('grasp_height', 0.08), ('lift_height', 0.08),
-            ('gripper_open', 0.9), ('gripper_close', 0.54), ('gripper_holding', 0.61),
+            ('arm_group', 'arm'),
+            ('gripper_group', 'gripper'),
+            ('ee_link', 'crane_x7_gripper_base_link'),
+            ('planning_frame', 'base_link'),
+
+            ('approach_height', 0.13),
+            ('grasp_height', 0.08),
+            ('lift_height', 0.08),
+
+            ('gripper_open', 0.9),
+            ('gripper_close', 0.54),
+            ('gripper_holding', 0.61),
             ('grasp_angle_tolerance', 0.06),
+
             ('release_clearance', -0.008),
-            ('push_standoff', 0.02), ('push_distance', 0.05), ('push_height', 0.08),
+            ('push_standoff', 0.02),
+            ('push_distance', 0.05),
+            ('push_height', 0.08),
             ('push_contact_offset', 0.048),
-            ('velocity_scaling', 0.3), ('acceleration_scaling', 0.3),
-            ('gripper_velocity_scaling', 0.1), ('push_velocity_scaling', 0.1),
-            ('table_surface_z', 0.0), ('return_home', True),
-            # 失敗したとき、ボールを離して home に戻るか (実機で手を離したくないときは false)
+
+            ('velocity_scaling', 0.3),
+            ('acceleration_scaling', 0.3),
+            ('gripper_velocity_scaling', 0.1),
+            ('push_velocity_scaling', 0.1),
+
+            ('table_surface_z', 0.0),
+            ('return_home', True),
             ('recover_on_error', True),
-            ('court_config', ''), ('keepout_height', 0.07),
-            # 投球: 振りの角加速度 [rad/s^2]、振り始めの時刻をどれだけ先にするか [s]
-            ('swing_accel', 5.0), ('swing_start_delay', 0.3),
-            # 投げるときの手首 [rad]. 手首を前に 90° 曲げて (throw_bend) 指先を投げる向きに向け、
-            # 手のひらがボールを後ろから押すようにする. 指が上向きのままだとボールが手のひらに
-            # 乗ったまま離れない. さらに 90° 回して (throw_wrist) 指が左右に開くようにする
-            # (前後に開くと、前の指がボールの通り道をふさぐ)
-            ('throw_bend', -1.55), ('throw_wrist', 1.5708),
-            # 下投げ: 肘を曲げて手を低くし、肩が前に倒れるのに合わせて肘を伸ばす
-            # (肘 = underhand_elbow_ref + underhand_elbow_ratio × (underhand_elbow_ref - 肩))
-            ('underhand_elbow_ref', -2.2),
-            ('underhand_elbow_ratio', 2.0), ('underhand_bend', 1.5), ('underhand_wrist', 1.5708),
-            # 下投げでは、指を開いてもボールは手のひらに押し付けられたまま (重力で) 離れず、
-            # 手が減速し始めた瞬間に離れる. そこで減速を release_elbow ちょうどから始め、
-            # 指はそれより underhand_open_lead [s] 前に開いておく
+
+            ('court_config', ''),
+            ('keepout_height', 0.07),
+
+            ('swing_accel', 5.0),
+            ('swing_start_delay', 0.3),
             ('underhand_open_lead', 0.1),
-            # 狙って投げるときの表 (空なら boccia_manipulation/config/throw_table.yaml). 投げるたびに読み直す
+
             ('throw_table', ''),
-            ('arm_controller', '/crane_x7_arm_controller/follow_joint_trajectory'),
-            ('gripper_controller', '/crane_x7_gripper_controller/gripper_cmd'),
+
+            (
+                'arm_controller',
+                '/crane_x7_arm_controller/follow_joint_trajectory',
+            ),
+            (
+                'gripper_controller',
+                '/crane_x7_gripper_controller/gripper_cmd',
+            ),
         ]
+
         for name, default in defaults:
             self.declare_parameter(name, default)
-        self.p = {name: self.get_parameter(name).value for name, _ in defaults}
+
+        self.p = {
+            name: self.get_parameter(name).value
+            for name, _ in defaults
+        }
 
         if not self.p['court_config']:
-            raise RuntimeError('court_config パラメータに court.yaml のパスを指定してください')
+            raise RuntimeError(
+                'court_config パラメータに court.yaml のパスを指定してください'
+            )
+
         with open(self.p['court_config']) as f:
             self.court = yaml.safe_load(f)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        import sys
-        from moveit.utils import get_launch_params_filepaths
 
-        print("=== sys.argv ===")
-        print(sys.argv)
-
-        print("=== MoveIt params files ===")
-        print(get_launch_params_filepaths())
         self.moveit = MoveItPy(node_name='move_ball_moveit')
-        self.arm = self.moveit.get_planning_component(self.p['arm_group'])
-        self.gripper = self.moveit.get_planning_component(self.p['gripper_group'])
-        # 逆運動学で関節の可動範囲を超えないように、範囲を控えておく (少し内側にする)
-        bounds = self.moveit.get_robot_model().get_joint_model_group(
-            self.p['arm_group']).active_joint_model_bounds
-        self.joint_min = np.array([b[0].min_position for b in bounds])   # 本当の可動範囲
-        self.joint_max = np.array([b[0].max_position for b in bounds])
+        self.arm = self.moveit.get_planning_component(
+            self.p['arm_group']
+        )
+        self.gripper = self.moveit.get_planning_component(
+            self.p['gripper_group']
+        )
+
+        group = self.moveit.get_robot_model().get_joint_model_group(
+            self.p['arm_group']
+        )
+
+        self.arm_joint_names = list(group.active_joint_model_names)
+
+        bounds = group.active_joint_model_bounds
+        self.joint_min = np.array(
+            [b[0].min_position for b in bounds]
+        )
+        self.joint_max = np.array(
+            [b[0].max_position for b in bounds]
+        )
+
         self.joint_low = self.joint_min + JOINT_LIMIT_MARGIN
         self.joint_high = self.joint_max - JOINT_LIMIT_MARGIN
 
-        for name, lo, hi in zip(
-         self.moveit.get_robot_model().get_joint_model_group(
-         self.p['arm_group']).active_joint_model_names,
-         self.joint_min,
-         self.joint_max
-        ):
-         self.get_logger().info(
-        f'関節 {name}: 最小={lo:.3f}, 最大={hi:.3f} rad'
+        self.yaw = DEFAULT_YAW_DEG
+        self.attached = None
+
+        self.free_params = self.plan_params('ompl_rrtc')
+        self.short_params = self.plan_params('pilz_ptp')
+        self.push_params = self.plan_params('pilz_ptp')
+
+        self.push_params.max_velocity_scaling_factor = (
+            self.p['push_velocity_scaling']
         )
-        
-        self.yaw = DEFAULT_YAW_DEG   # 今の手首の向き [deg] (ee_pose / solve_ik_near が使う)
-        self.attached = None         # 手に付けているボールの名前
-        self.free_params = self.plan_params('ompl_rrtc')    # 自由な移動
-        self.short_params = self.plan_params('pilz_ptp')    # 短い移動 (関節空間で直線)
-        self.push_params = self.plan_params('pilz_ptp')     # 押し出し (速さを別に決める)
-        self.push_params.max_velocity_scaling_factor = self.p['push_velocity_scaling']
-        self.push_params.max_acceleration_scaling_factor = self.p['push_velocity_scaling']
-        self.gripper_params = self.plan_params('ompl_rrtc')  # グリッパー (ゆっくり)
-        self.gripper_params.max_velocity_scaling_factor = self.p['gripper_velocity_scaling']
-        self.gripper_params.max_acceleration_scaling_factor = self.p['gripper_velocity_scaling']
+        self.push_params.max_acceleration_scaling_factor = (
+            self.p['push_velocity_scaling']
+        )
+
+        self.gripper_params = self.plan_params('ompl_rrtc')
+        self.gripper_params.max_velocity_scaling_factor = (
+            self.p['gripper_velocity_scaling']
+        )
+        self.gripper_params.max_acceleration_scaling_factor = (
+            self.p['gripper_velocity_scaling']
+        )
+
         self.add_table_to_planning_scene()
 
-        group = ReentrantCallbackGroup()
+        callback_group = ReentrantCallbackGroup()
+
         self.server = ActionServer(
-            self, MoveBall, '/boccia/move_ball', self.execute,
-            cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=group)
+            self,
+            MoveBall,
+            '/boccia/move_ball',
+            self.execute,
+            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            callback_group=callback_group,
+        )
+
         self.throw_server = ActionServer(
-            self, ThrowBall, '/boccia/throw_ball', self.execute_throw,
-            cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=group)
-        # 投球の振りは、タイミングを決めるため MoveIt を通さずコントローラに直接送る
-        self.arm_client = ActionClient(self, FollowJointTrajectory, self.p['arm_controller'],
-                                       callback_group=group)
-        self.gripper_client = ActionClient(self, ParallelGripperCommand,
-                                           self.p['gripper_controller'], callback_group=group)
-        self.joint_log = collections.deque(maxlen=2000)   # (時刻 [s], {関節名: 角度})
+            self,
+            ThrowBall,
+            '/boccia/throw_ball',
+            self.execute_throw,
+            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            callback_group=callback_group,
+        )
+
+        self.arm_client = ActionClient(
+            self,
+            FollowJointTrajectory,
+            self.p['arm_controller'],
+            callback_group=callback_group,
+        )
+
+        self.gripper_client = ActionClient(
+            self,
+            ParallelGripperCommand,
+            self.p['gripper_controller'],
+            callback_group=callback_group,
+        )
+
+        self.joint_log = collections.deque(maxlen=2000)
+        self.joint_motion_log = collections.deque(maxlen=20)
         self.joint_log_lock = threading.Lock()
-        self.create_subscription(JointState, '/joint_states', self.on_joint_states, 50,
-                                 callback_group=group)
-        self.get_logger().info('MoveBall / ThrowBall アクションサーバを起動しました')
- 
-    # ---- MoveIt の準備 ----
+
+        self.create_subscription(
+            JointState,
+            '/joint_states',
+            self.on_joint_states,
+            50,
+            callback_group=callback_group,
+        )
+
+        self.get_logger().info(
+            'MoveBall / ThrowBall アクションサーバを起動しました'
+        )
+
+    # ---------------------------------------------------------
+    # MoveIt の準備
+    # ---------------------------------------------------------
 
     def plan_params(self, namespace):
         params = PlanRequestParameters(self.moveit, namespace)
         params.max_velocity_scaling_factor = self.p['velocity_scaling']
-        params.max_acceleration_scaling_factor = self.p['acceleration_scaling']
+        params.max_acceleration_scaling_factor = (
+            self.p['acceleration_scaling']
+        )
         return params
 
     def set_box(self, name, center, size, add=True):
-        """MoveIt の planning scene に箱の障害物を置く (add=False なら取り除く)."""
         obj = CollisionObject()
         obj.id = name
         obj.header.frame_id = self.p['planning_frame']
+
         if add:
-            obj.primitives.append(SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(size)))
+            obj.primitives.append(
+                SolidPrimitive(
+                    type=SolidPrimitive.BOX,
+                    dimensions=list(size),
+                )
+            )
+
             pose = PoseStamped().pose
             pose.position.x, pose.position.y, pose.position.z = center
             pose.orientation.w = 1.0
+
             obj.primitive_poses.append(pose)
             obj.operation = CollisionObject.ADD
         else:
             obj.operation = CollisionObject.REMOVE
+
         with self.moveit.get_planning_scene_monitor().read_write() as scene:
             scene.apply_collision_object(obj)
             scene.current_state.update()
 
     def add_table_to_planning_scene(self):
-        """台の上面を障害物として MoveIt に教える (台を突き抜ける計画をさせない)."""
-        # 上面を table_surface_z より少し下にする. ロボットの根元と重なって「衝突中」にならないように、
-        # また置くときにボールを台に押し付ける (release_clearance) 分、手に付けたボールがめり込めるように
         z = self.p['table_surface_z'] - 0.05 - 0.015
-        self.set_box('boccia_table', (0.0, 0.0, z), (2.0, 2.0, 0.1))
+        self.set_box(
+            'boccia_table',
+            (0.0, 0.0, z),
+            (2.0, 2.0, 0.1),
+        )
 
     def set_court_keepout(self, add):
-        """コートの上の低い空間 (ボールがある高さ) を立ち入り禁止にする / 解除する.
+        court = self.court['court']
 
-        MoveIt はボールの位置を知らないので、自由な移動 (OMPL) の経路がボールの上を低く通ると
-        ボールを弾いてしまう. 自由な移動のときだけこの箱を置き、ボールの上を高く通らせる.
-        """
-        c = self.court['court']
-        if c['yaw'] != 0.0:
-            raise MotionError('court.yaml の yaw が 0 以外の場合はまだ対応していません')
+        if court['yaw'] != 0.0:
+            raise MotionError(
+                'court.yaml の yaw が 0 以外の場合はまだ対応していません'
+            )
+
         h = self.p['keepout_height']
-        center = (c['origin']['x'] + c['length'] / 2, c['origin']['y'] + c['width'] / 2,
-                  c['surface_z'] + h / 2)
-        self.set_box('boccia_court_keepout', center, (c['length'], c['width'], h), add)
+
+        center = (
+            court['origin']['x'] + court['length'] / 2,
+            court['origin']['y'] + court['width'] / 2,
+            court['surface_z'] + h / 2,
+        )
+
+        self.set_box(
+            'boccia_court_keepout',
+            center,
+            (court['length'], court['width'], h),
+            add,
+        )
 
     def set_ball(self, name, position, diameter, add=True):
-        """ボールを球の障害物として MoveIt に教える (add=False なら取り除く)."""
         obj = CollisionObject()
         obj.id = name
         obj.header.frame_id = self.p['planning_frame']
+
         if add:
             radius = diameter / 2 + BALL_COLLISION_MARGIN
-            obj.primitives.append(SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[radius]))
+
+            obj.primitives.append(
+                SolidPrimitive(
+                    type=SolidPrimitive.SPHERE,
+                    dimensions=[radius],
+                )
+            )
+
             pose = PoseStamped().pose
-            pose.position.x, pose.position.y, pose.position.z = position.x, position.y, position.z
+            pose.position.x = position.x
+            pose.position.y = position.y
+            pose.position.z = position.z
             pose.orientation.w = 1.0
+
             obj.primitive_poses.append(pose)
             obj.operation = CollisionObject.ADD
         else:
             obj.operation = CollisionObject.REMOVE
+
         with self.moveit.get_planning_scene_monitor().read_write() as scene:
             scene.apply_collision_object(obj)
             scene.current_state.update()
 
     def attach_ball(self, name, position, diameter, attach=True):
-        """つかんだボールを手に付いた物として扱う (運ぶ途中で他のボールに当てないため)."""
         aco = AttachedCollisionObject()
         aco.link_name = self.p['ee_link']
         aco.touch_links = GRIPPER_LINKS
         aco.object.id = name
         aco.object.header.frame_id = self.p['planning_frame']
+
         if attach:
-            # 運ぶボールは台に接したままつかむので、余裕を付けると「台に当たっている」扱いになる.
-            # 本物の大きさにする
             radius = diameter / 2
+
             aco.object.primitives.append(
-                SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[radius]))
+                SolidPrimitive(
+                    type=SolidPrimitive.SPHERE,
+                    dimensions=[radius],
+                )
+            )
+
             pose = PoseStamped().pose
-            pose.position.x, pose.position.y, pose.position.z = position.x, position.y, position.z
+            pose.position.x = position.x
+            pose.position.y = position.y
+            pose.position.z = position.z
             pose.orientation.w = 1.0
+
             aco.object.primitive_poses.append(pose)
             aco.object.operation = CollisionObject.ADD
         else:
             aco.object.operation = CollisionObject.REMOVE
+
         with self.moveit.get_planning_scene_monitor().read_write() as scene:
             scene.process_attached_collision_object(aco)
             scene.current_state.update()
+
         self.attached = name if attach else None
+
         if not attach:
-            # 手から外すと、MoveIt はその物を「置いた場所にある障害物」として残すので、それも消す
-            # (残すと、ボールを離した直後の指が「ボールに当たっている」扱いになって動けない)
             self.set_ball(name, None, 0.0, add=False)
 
     def clear_balls(self, names):
         if self.attached is not None:
-            self.attach_ball(self.attached, None, 0.0, attach=False)
+            self.attach_ball(
+                self.attached,
+                None,
+                0.0,
+                attach=False,
+            )
+
         for name in names:
             self.set_ball(name, None, 0.0, add=False)
 
-    # ---- 動作の部品 ----
+    # ---------------------------------------------------------
+    # 動作の部品
+    # ---------------------------------------------------------
 
     def hand_rotation(self):
-        return Rotation.from_euler('xyz', (*DOWNWARD_ROLL_PITCH_DEG, self.yaw), degrees=True)
+        return Rotation.from_euler(
+            'xyz',
+            (*DOWNWARD_ROLL_PITCH_DEG, self.yaw),
+            degrees=True,
+        )
 
     def ee_pose(self, x, y, z):
         pose = PoseStamped()
         pose.header.frame_id = self.p['planning_frame']
-        pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = x, y, z
+
+        pose.pose.position.x = x
+        pose.pose.position.y = y
+        pose.pose.position.z = z
+
         q = self.hand_rotation().as_quat()
-        pose.pose.orientation.x, pose.pose.orientation.y = q[0], q[1]
-        pose.pose.orientation.z, pose.pose.orientation.w = q[2], q[3]
+
+        pose.pose.orientation.x = q[0]
+        pose.pose.orientation.y = q[1]
+        pose.pose.orientation.z = q[2]
+        pose.pose.orientation.w = q[3]
+
         return pose
 
     def run(self, component, params, what, group):
         result = component.plan(single_plan_parameters=params)
+
         if not result:
             raise MotionError(f'{what} の計画に失敗しました')
-        # Pilz などは経路の途中の衝突を確かめないことがあるので、実行前に経路上の姿勢を全部確かめる
-        # (scene.is_path_valid は moveit_py の型の都合で使えないので、1 つずつ is_state_colliding で見る)
+
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
-            for state, _time in result.trajectory:   # (姿勢, 時刻) の組
-                if scene.is_state_colliding(robot_state=state, joint_model_group_name=group,
-                                            verbose=True):
-                    raise MotionError(f'{what} の経路が他のボールなどに当たるので中止しました')
-        if not self.moveit.execute(result.trajectory, controllers=[]):
-            raise MotionError(f'{what} の実行に失敗しました')
+            for state, _time in result.trajectory:
+                if scene.is_state_colliding(
+                    robot_state=state,
+                    joint_model_group_name=group,
+                    verbose=True,
+                ):
+                    raise MotionError(
+                        f'{what} の経路が他のボールなどに当たります'
+                    )
+        
+        success = self.moveit.execute(
+        result.trajectory,
+        controllers=[],
+       )
+
+        self.get_logger().info(
+       f'{what}: MoveIt execute result = {success!r}'
+       )
+
+        if not success:
+         raise MotionError(f'{what} の実行に失敗しました')
 
     def move_hand(self, x, y, z, short, what, params=None):
-        self.arm.set_start_state_to_current_state()
         pose = self.ee_pose(x, y, z)
+
         if not short:
-            self.arm.set_goal_state(pose_stamped_msg=pose, pose_link=self.p['ee_link'])
+            self.arm.set_goal_state(
+                pose_stamped_msg=pose,
+                pose_link=self.p['ee_link'],
+            )
             self.run_free(what)
             return
+
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
-            self.get_logger().warning(
-    f'arm_group={self.p["arm_group"]}, '
-    f'joint_names={scene.current_state.get_joint_group_positions(self.p["arm_group"])}'
-             )
-            start = np.asarray(scene.current_state.get_joint_group_positions(self.p['arm_group']))
+            start = np.asarray(
+                scene.current_state.get_joint_group_positions(
+                    self.p['arm_group']
+                )
+            )
+
         state = RobotState(self.moveit.get_robot_model())
-        goal = self.solve_ik_near(state, start, np.array([x, y, z]))
+        goal = self.solve_ik_near(
+            state,
+            start,
+            np.array([x, y, z]),
+        )
+
         if goal is None:
-            # 今の姿勢の近くで解けないときは、自由な移動 (OMPL) で計画し直す
-            self.get_logger().warning(f'{what}: 近くの関節角が見つからないので、自由な移動で計画します')
-            self.arm.set_goal_state(pose_stamped_msg=pose, pose_link=self.p['ee_link'])
+            self.get_logger().warning(
+                f'{what}: 近くの関節角が見つからないため自由移動に切り替えます'
+            )
+            self.arm.set_goal_state(
+                pose_stamped_msg=pose,
+                pose_link=self.p['ee_link'],
+            )
             self.run_free(what)
             return
+
         jump = float(np.max(np.abs(goal - start)))
+
         if jump > MAX_SHORT_MOVE_JOINT_CHANGE:
-            raise MotionError(f'{what} で関節が大きく動きすぎます ({jump:.2f} rad)')
+            raise MotionError(
+                f'{what} で関節が大きく動きすぎます ({jump:.2f} rad)'
+            )
+
         self.arm.set_goal_state(robot_state=state)
-        self.run(self.arm, params or self.short_params, what, self.p['arm_group'])
+        self.run(
+            self.arm,
+            params or self.short_params,
+            what,
+            self.p['arm_group'],
+        )
 
     def solve_ik_near(self, state, start, target_pos):
-        """手先を target_pos・真下向きにする関節角を、start から少しずつ動かして探す.
+        group = self.p['arm_group']
+        ee = self.p['ee_link']
 
-        減衰最小二乗法 (dq = J^T (J J^T + λ^2 I)^-1 e) を繰り返す. 関節角の変化が最小になる
-        向きに動くので、今の姿勢に近い解が見つかる. 見つかれば state をその関節角にして返す.
-        """
-        group, ee = self.p['arm_group'], self.p['ee_link']
         target_rot = self.hand_rotation()
         q = start.copy()
-        self.get_logger().warning(f'IK初期関節角 start={start}')
 
         for _ in range(IK_MAX_ITERATIONS):
             state.set_joint_group_positions(group, q)
             state.update()
+
             tf = state.get_global_link_transform(ee)
+
             pos_err = target_pos - tf[:3, 3]
-            rot_err = (target_rot * Rotation.from_matrix(tf[:3, :3]).inv()).as_rotvec()
-            if np.linalg.norm(pos_err) < IK_POS_TOLERANCE and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE:
+
+            rot_err = (
+                target_rot
+                * Rotation.from_matrix(tf[:3, :3]).inv()
+            ).as_rotvec()
+
+            if (
+                np.linalg.norm(pos_err) < IK_POS_TOLERANCE
+                and np.linalg.norm(rot_err) < IK_ROT_TOLERANCE
+            ):
                 return q
+
             err = np.concatenate([pos_err, rot_err])
-            err *= min(1.0, IK_MAX_STEP / np.linalg.norm(err))   # 1 回に大きく動きすぎない
-            jac = state.get_jacobian(group, np.zeros(3))          # 6 x 7 (上 3 行が並進、下 3 行が回転)
-            q = q + jac.T @ np.linalg.solve(jac @ jac.T + IK_DAMPING**2 * np.eye(6), err)
-            q = np.clip(q, self.joint_low, self.joint_high)
-            self.get_logger().warning(
-    f'IK未収束: pos_err={np.linalg.norm(pos_err):.4f}, '
-    f'rot_err={np.linalg.norm(rot_err):.4f}, '
-    f'q={q}'
+
+            norm = np.linalg.norm(err)
+            if norm > IK_MAX_STEP:
+                err *= IK_MAX_STEP / norm
+
+            jac = state.get_jacobian(group, np.zeros(3))
+
+            q = q + jac.T @ np.linalg.solve(
+                jac @ jac.T + IK_DAMPING**2 * np.eye(6),
+                err,
             )
+
+            q = np.clip(q, self.joint_low, self.joint_high)
+
         return None
 
     def hand_collides(self, xy, z, yaw, finger_angle):
-     """手を (xy, z)・向き yaw に置き、指を finger_angle にしたとき、何かに当たるか調べる."""
-
-     with self.moveit.get_planning_scene_monitor().read_only() as scene:
-        start = np.asarray(
-            scene.current_state.get_joint_group_positions(
-                self.p['arm_group']
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            start = np.asarray(
+                scene.current_state.get_joint_group_positions(
+                    self.p['arm_group']
+                )
             )
+
+        state = RobotState(self.moveit.get_robot_model())
+
+        saved_yaw = self.yaw
+        self.yaw = yaw
+
+        try:
+            q = self.solve_ik_near(
+                state,
+                start,
+                np.array([xy[0], xy[1], z]),
+            )
+        finally:
+            self.yaw = saved_yaw
+
+        if q is None:
+            return True
+
+        state.set_joint_group_positions(self.p['arm_group'], q)
+        state.set_joint_group_positions(
+            self.p['gripper_group'],
+            [finger_angle],
         )
-     self.get_logger().warning(
-    f'hand_collides の開始関節角 start={start}'
-        )
-     state = RobotState(self.moveit.get_robot_model())
+        state.update()
 
-     saved, self.yaw = self.yaw, yaw
-     try:
-        q = self.solve_ik_near(
-            state,
-            start,
-            np.array([xy[0], xy[1], z])
-        )
-     finally:
-        self.yaw = saved
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            arm_collision = scene.is_state_colliding(
+                robot_state=state,
+                joint_model_group_name=self.p['arm_group'],
+                verbose=True,
+            )
 
-     if q is None:
-        self.get_logger().warning(
-            f'つかむ位置のIK失敗: xy={xy}, z={z}, yaw={yaw}'
-        )
-        return True
+            gripper_collision = scene.is_state_colliding(
+                robot_state=state,
+                joint_model_group_name=self.p['gripper_group'],
+                verbose=True,
+            )
 
-     # IKで求めた腕の関節角を設定する
-     state.set_joint_group_positions(
-        self.p['arm_group'], q
-     )
+        return arm_collision or gripper_collision
 
-     # 指の関節角を設定する
-     state.set_joint_group_positions(
-        self.p['gripper_group'], [finger_angle]
-     )
-
-     state.update()
-
-     with self.moveit.get_planning_scene_monitor().read_only() as scene:
-        arm_collision = scene.is_state_colliding(
-            robot_state=state,
-            joint_model_group_name=self.p['arm_group'],
-            verbose=True
-        )
-
-        gripper_collision = scene.is_state_colliding(
-            robot_state=state,
-            joint_model_group_name=self.p['gripper_group'],
-            verbose=True
-        )
-
-     self.get_logger().warning(
-        f'衝突確認: arm={arm_collision}, '
-        f'gripper={gripper_collision}, '
-        f'xy={xy}, z={z}, yaw={yaw}, finger={finger_angle}'
-     )
-
-     return arm_collision or gripper_collision
     def find_free_yaw(self, checks, preferred, what):
-        """checks = [(xy, z, 指の角度), ...] のどれでも何にも当たらない手首の向きを、preferred に近い順に探す."""
         offsets = [0.0]
+
         for k in range(1, int(90 / YAW_SEARCH_STEP_DEG) + 1):
-            offsets += [k * YAW_SEARCH_STEP_DEG, -k * YAW_SEARCH_STEP_DEG]
+            offsets += [
+                k * YAW_SEARCH_STEP_DEG,
+                -k * YAW_SEARCH_STEP_DEG,
+            ]
+
         for offset in offsets:
             yaw = normalize_yaw_deg(preferred + offset)
-            if not any(self.hand_collides(xy, z, yaw, finger) for xy, z, finger in checks):
+
+            if not any(
+                self.hand_collides(xy, z, yaw, finger)
+                for xy, z, finger in checks
+            ):
                 return yaw
-        raise MotionError(f'{what}: どの手首の向きでも指が他のボールなどに当たるので中止しました')
+
+        raise MotionError(
+            f'{what}: どの手首の向きでも指が他のボールなどに当たります'
+        )
 
     def run_free(self, what):
-        """自由な移動 (OMPL). コートの上の低い空間は通らない."""
         self.set_court_keepout(True)
+
         try:
-            self.run(self.arm, self.free_params, what, self.p['arm_group'])
+            self.run(
+                self.arm,
+                self.free_params,
+                what,
+                self.p['arm_group'],
+            )
         finally:
             self.set_court_keepout(False)
 
@@ -499,467 +662,1238 @@ class MoveBallServer(Node):
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(configuration_name='home')
         self.run_free('home への移動')
+
     def set_gripper(self, angle, what):
         self.gripper.set_start_state_to_current_state()
+
         state = RobotState(self.moveit.get_robot_model())
-        state.set_joint_group_positions(self.p['gripper_group'], [angle])
+        state.set_joint_group_positions(
+            self.p['gripper_group'],
+            [angle],
+        )
+
         self.gripper.set_goal_state(robot_state=state)
-        self.run(self.gripper, self.gripper_params, what, self.p['gripper_group'])
+
+        self.run(
+            self.gripper,
+            self.gripper_params,
+            what,
+            self.p['gripper_group'],
+        )
 
     def grasp_ball(self):
-        """グリッパーを閉じてボールを握る. 握れたかどうかは、指が止まった角度で決める.
-
-        指がボールに当たって止まると、グリッパーのコントローラは「止まった (stall)」として中止を返す
-        (閉じる目標の角度まで行けないので). それでも閉じる向きの指令は残っていて、指はボールを握り続ける.
-        そこでコントローラの結果ではなく、指が gripper_holding (握ったときの角度) の近くで止まったかを見る.
-        それより深く閉じていたら、ボールを取り逃している.
-        """
         try:
-            self.set_gripper(self.p['gripper_close'], 'グリッパーを閉じる')
+            self.set_gripper(
+                self.p['gripper_close'],
+                'グリッパーを閉じる',
+            )
         except MotionError:
-            pass   # 指がボールで止まると、ここに来る (下で角度を確かめる)
-        time.sleep(0.3)   # 指の角度が新しくなるのを待つ
-        # MoveIt が受け取っている今の関節角から読む (このノード自身の /joint_states の購読は、
-        # Gazebo のカメラなどで重いときに、つながるのが遅れて空のことがあった)
-        with self.moveit.get_planning_scene_monitor().read_only() as scene:
-            angle = float(scene.current_state.get_joint_group_positions(self.p['gripper_group'])[0])
-        holding = self.p['gripper_holding']
-        if not abs(angle - holding) <= self.p['grasp_angle_tolerance']:
-            raise MotionError(f'ボールをつかめませんでした (指が {angle:.2f} rad で止まりました。'
-                              f'握ったときは {holding:.2f} rad のはず)')
+            pass
 
-    def to_planning_frame(self, point: Point, frame: str) -> Point:
+        time.sleep(0.3)
+
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            angle = float(
+                scene.current_state.get_joint_group_positions(
+                    self.p['gripper_group']
+                )[0]
+            )
+
+        holding = self.p['gripper_holding']
+
+        if abs(angle - holding) > self.p['grasp_angle_tolerance']:
+            raise MotionError(
+                f'ボールをつかめませんでした (指の角度 {angle:.2f} rad)'
+            )
+
+    def to_planning_frame(self, point: Point, frame: str):
         if not frame or frame == self.p['planning_frame']:
             return point
-        tf = self.tf_buffer.lookup_transform(self.p['planning_frame'], frame, Time())
-        return do_transform_point(PointStamped(point=point), tf).point
+
+        tf = self.tf_buffer.lookup_transform(
+            self.p['planning_frame'],
+            frame,
+            Time(),
+        )
+
+        return do_transform_point(
+            PointStamped(point=point),
+            tf,
+        ).point
 
     def on_joint_states(self, msg):
         stamp = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        positions = dict(zip(msg.name, msg.position))
+        velocities = dict(zip(msg.name, msg.velocity))
+
         with self.joint_log_lock:
-            self.joint_log.append((stamp, dict(zip(msg.name, msg.position))))
+            if not velocities and self.joint_motion_log:
+                previous_stamp, previous_positions, _ = self.joint_motion_log[-1]
+                dt = stamp - previous_stamp
+                if dt > 1e-6:
+                    velocities = {
+                        name: (position - previous_positions[name]) / dt
+                        for name, position in positions.items()
+                        if name in previous_positions
+                    }
+
+            self.joint_log.append((stamp, positions))
+            self.joint_motion_log.append(
+                (stamp, positions, velocities)
+            )
+
+    def current_swing_state(self):
+        """現在の投球関節角・角速度・角加速度を取得する.
+
+        角度は MoveIt の現在状態、速度は /joint_states、加速度は
+        直近2サンプルの角速度差分から求める。
+        """
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            q = np.asarray(
+                scene.current_state.get_joint_group_positions(
+                    self.p['arm_group']
+                ),
+                dtype=float,
+            )
+
+        positions = dict(zip(self.arm_joint_names, q))
+
+        with self.joint_log_lock:
+            samples = list(self.joint_motion_log)
+
+        if len(samples) < 2:
+            raise MotionError(
+                '/joint_states の初期状態を2回以上取得できていません'
+            )
+
+        velocities = samples[-1][2]
+        t0, _p0, v0 = samples[-2]
+        t1, _p1, v1 = samples[-1]
+        dt = t1 - t0
+        if dt <= 1e-6:
+            raise MotionError(
+                '/joint_states の時刻差が小さく、角加速度を計算できません'
+            )
+
+        accelerations = {}
+        for joint in set(v0) | set(v1):
+            if joint in v0 and joint in v1:
+                accelerations[joint] = (
+                    float(v1[joint]) - float(v0[joint])
+                ) / dt
+
+        required_velocity_joints = (
+            PAN_JOINT,
+            TILT_JOINT,
+            ELBOW_JOINT,
+            WRIST_BEND_JOINT,
+        )
+        missing_velocity = [
+            joint for joint in required_velocity_joints
+            if joint not in velocities
+        ]
+        missing_acceleration = [
+            joint for joint in (TILT_JOINT, ELBOW_JOINT, WRIST_BEND_JOINT)
+            if joint not in accelerations
+        ]
+        if missing_velocity or missing_acceleration:
+            missing = missing_velocity + missing_acceleration
+            raise MotionError(
+                '関節速度・加速度を取得できません: ' + ', '.join(missing)
+            )
+
+        def value(mapping, joint):
+            result = float(mapping[joint])
+            if not np.isfinite(result):
+                raise MotionError(
+                    f'{joint} の関節状態が有限値ではありません'
+                )
+            return result
+
+        return {
+            'tilt': value(positions, TILT_JOINT),
+            'elbow': value(positions, ELBOW_JOINT),
+            'bend': value(positions, WRIST_BEND_JOINT),
+            'tilt_speed': value(velocities, TILT_JOINT),
+            'elbow_speed': value(velocities, ELBOW_JOINT),
+            'bend_speed': value(velocities, WRIST_BEND_JOINT),
+            'angle_speed': value(velocities, PAN_JOINT),
+            'tilt_accele': value(accelerations, TILT_JOINT),
+            'elbow_accele': value(accelerations, ELBOW_JOINT),
+            'bend_accele': value(accelerations, WRIST_BEND_JOINT),
+        }
 
     def add_obstacles(self, goal_ball, obstacles):
-        """他のボールと、これから動かすボールを障害物として MoveIt に教える. (名前の一覧, 直径) を返す."""
-        diameter = goal_ball.diameter or self.court['ball']['diameter']
-        names = [f'boccia_obstacle_{i}' for i in range(len(obstacles))]
+        diameter = (
+            goal_ball.diameter
+            or self.court['ball']['diameter']
+        )
+
+        names = [
+            f'boccia_obstacle_{i}'
+            for i in range(len(obstacles))
+        ]
+
         for name, other in zip(names, obstacles):
-            self.set_ball(name, other.position, other.diameter or diameter)
+            self.set_ball(
+                name,
+                other.position,
+                other.diameter or diameter,
+            )
+
         names.append(MOVING_BALL)
-        self.set_ball(MOVING_BALL, goal_ball.position, diameter)
+
+        self.set_ball(
+            MOVING_BALL,
+            goal_ball.position,
+            diameter,
+        )
+
         return names, diameter
 
     def pick_up(self, stage, ball, diameter, pick_yaw):
-        """ボールの真上から下りてつかみ、持ち上げる. つかんだボールは手に付いた物として扱う."""
         p = self.p
+
         stage('approach')
+
         self.yaw = pick_yaw
-        self.set_gripper(p['gripper_open'], 'グリッパーを開く')
-        self.move_hand(ball.x, ball.y, ball.z + p['approach_height'], False, 'ボールの上への移動')
+
+        self.set_gripper(
+            p['gripper_open'],
+            'グリッパーを開く',
+        )
+
+        self.move_hand(
+            ball.x,
+            ball.y,
+            ball.z + p['approach_height'],
+            False,
+            'ボールの上への移動',
+        )
+
         stage('grasp')
-        self.set_ball(MOVING_BALL, None, 0.0, add=False)   # 指でつかむので、障害物から外す
-        self.move_hand(ball.x, ball.y, ball.z + p['grasp_height'], True, 'つかむ高さへの下降')
+
+        self.set_ball(MOVING_BALL, None, 0.0, add=False)
+
+        self.move_hand(
+            ball.x,
+            ball.y,
+            ball.z + p['grasp_height'],
+            True,
+            'つかむ高さへの下降',
+        )
+
         self.grasp_ball()
-        self.attach_ball(MOVING_BALL, ball, diameter)       # ここからはボールを手に付いた物として扱う
+
+        self.attach_ball(
+            MOVING_BALL,
+            ball,
+            diameter,
+        )
+
         stage('lift')
-        self.move_hand(ball.x, ball.y, ball.z + p['lift_height'] + p['grasp_height'], True, '持ち上げ')
+
+        self.move_hand(
+            ball.x,
+            ball.y,
+            ball.z + p['lift_height'] + p['grasp_height'],
+            True,
+            '持ち上げ',
+        )
 
     def finish_with_error(self, goal_handle, result, error, names):
-        """失敗したときの後片付け. MotionError 以外 (想定外の例外) でも必ずアクションを終わらせる."""
-        self.clear_balls(names)
+        try:
+            self.clear_balls(names)
+        except Exception as e:
+            self.get_logger().error(
+                f'衝突オブジェクトの後片付けに失敗しました: {e}'
+            )
+
         if self.p['recover_on_error']:
-            # 手がボールを握ったまま途中で止まっていると、次の動作が始められないので、
-            # ボールを離して home に戻る (できなくても、ここでは諦めてエラーだけ返す)
             try:
-                self.set_gripper(self.p['gripper_open'], '後片付け: グリッパーを開く')
+                self.set_gripper(
+                    self.p['gripper_open'],
+                    '後片付け: グリッパーを開く',
+                )
                 self.move_home()
-            except Exception as e:   # noqa: BLE001
-                self.get_logger().error(f'後片付けにも失敗しました: {e}')
+            except Exception as e:
+                self.get_logger().error(
+                    f'後片付けにも失敗しました: {e}'
+                )
+
         if not isinstance(error, MotionError):
-            self.get_logger().error(f'想定外のエラー: {error!r}')
+            self.get_logger().error(
+                f'想定外のエラー: {error!r}'
+            )
             error = MotionError(f'想定外のエラー: {error}')
+
         self.get_logger().error(str(error))
+
         result.success = False
         result.message = str(error)
+
         if goal_handle.is_cancel_requested:
             goal_handle.canceled()
         else:
             goal_handle.abort()
+
         return result
 
     def stage_reporter(self, goal_handle, feedback_type):
         def stage(name):
             if goal_handle.is_cancel_requested:
                 raise MotionError('キャンセルされました')
+
             feedback = feedback_type()
             feedback.stage = name
             goal_handle.publish_feedback(feedback)
+
             self.get_logger().info(f'  {name}')
+
         return stage
 
-    # ---- アクション ----
+    # ---------------------------------------------------------
+    # MoveBall アクション
+    # ---------------------------------------------------------
 
     def execute(self, goal_handle):
         goal = goal_handle.request
+
         push = goal.mode == MoveBall.Goal.MODE_PUSH
         ball = goal.ball.position
-        self.get_logger().warning(
-    f'[DEBUG] 受信したボール座標: '
-    f'x={ball.x:.4f}, y={ball.y:.4f}, z={ball.z:.4f}'
-       )
-        target = self.to_planning_frame(goal.target, goal.target_frame)
-        self.get_logger().info(
-            f'要求: ボール({ball.x:.3f}, {ball.y:.3f}) → 目標({target.x:.3f}, {target.y:.3f}) '
-            f'[{"push" if push else "place"}]')
 
-        stage = self.stage_reporter(goal_handle, MoveBall.Feedback)
+        target = self.to_planning_frame(
+            goal.target,
+            goal.target_frame,
+        )
+
+        stage = self.stage_reporter(
+            goal_handle,
+            MoveBall.Feedback,
+        )
+
         p = self.p
         obstacles = list(goal.obstacles)
-        # 押し出しのときは、目標の push_distance 手前 (ロボット側) にいったん置く
-        push_dir = np.array([target.x, target.y])
-        push_dir = push_dir / max(np.linalg.norm(push_dir), 1e-6)
-        place_xy = np.array([target.x, target.y]) - (push_dir * p['push_distance'] if push else 0)
-        place_z = ball.z   # ボールの中心の高さは置いても変わらない
 
-        names, diameter = self.add_obstacles(goal.ball, obstacles)
-        moving = MOVING_BALL
+        push_dir = np.array([target.x, target.y])
+        push_dir /= max(np.linalg.norm(push_dir), 1e-6)
+
+        place_xy = np.array([target.x, target.y]) - (
+            push_dir * p['push_distance'] if push else 0
+        )
+
+        place_z = ball.z
+
+        names, diameter = self.add_obstacles(
+            goal.ball,
+            obstacles,
+        )
 
         result = MoveBall.Result()
+
         try:
-            # 動き出す前に、つかむ・離す・押すときの手が何にも当たらない手首の向きを決めておく.
-            # (途中で失敗すると、ボールを持ったまま止まってしまうため)
-            # 向きの第一候補は、指が開く向きを近くのボールと直角にしたもの.
-            # 押すときは押す向きと直角 (閉じた指の面で押す) で、向きは変えない
             stage('check')
-            self.set_ball(moving, None, 0.0, add=False)
-            # 指は「開いた状態」と「ボールを握った状態」で届く場所が違うので、両方確かめる
-            fingers = (p['gripper_open'], p['gripper_holding'])
-            self.get_logger().warning(
-    f'ボール位置: x={ball.x:.4f}, '
-    f'y={ball.y:.4f}, z={ball.z:.4f}'
+
+            self.set_ball(
+                MOVING_BALL,
+                None,
+                0.0,
+                add=False,
             )
+
+            fingers = (
+                p['gripper_open'],
+                p['gripper_holding'],
+            )
+
             pick_yaw = self.find_free_yaw(
-                [((ball.x, ball.y), ball.z + p['grasp_height'], f) for f in fingers],
-                choose_yaw_deg((ball.x, ball.y), obstacles), 'つかむ場所')
+                [
+                    (
+                        (ball.x, ball.y),
+                        ball.z + p['grasp_height'],
+                        f,
+                    )
+                    for f in fingers
+                ],
+                choose_yaw_deg(
+                    (ball.x, ball.y),
+                    obstacles,
+                ),
+                'つかむ場所',
+            )
+
             place_yaw = self.find_free_yaw(
-                [(place_xy, place_z + p['grasp_height'], f) for f in fingers],
-                choose_yaw_deg(place_xy, obstacles), '置く場所')
-            push_yaw = normalize_yaw_deg(np.degrees(np.arctan2(push_dir[1], push_dir[0])) + 90.0)
+                [
+                    (
+                        place_xy,
+                        place_z + p['grasp_height'],
+                        f,
+                    )
+                    for f in fingers
+                ],
+                choose_yaw_deg(place_xy, obstacles),
+                '置く場所',
+            )
+
+            push_yaw = normalize_yaw_deg(
+                np.degrees(
+                    np.arctan2(push_dir[1], push_dir[0])
+                ) + 90.0
+            )
+
             if push:
                 offset = p['push_contact_offset']
-                behind = place_xy - push_dir * (offset + p['push_standoff'])
-                front = np.array([target.x, target.y]) - push_dir * offset
-                z = place_z + p['push_height']
-                for xy in (behind, (behind + front) / 2, front):
-                    if self.hand_collides(xy, z, push_yaw, 0.0):
-                        raise MotionError('押し出す道筋で手が他のボールなどに当たるので中止しました')
-            self.set_ball(moving, ball, diameter)
 
-            self.pick_up(stage, ball, diameter, pick_yaw)
+                behind = (
+                    place_xy
+                    - push_dir * (offset + p['push_standoff'])
+                )
+
+                front = (
+                    np.array([target.x, target.y])
+                    - push_dir * offset
+                )
+
+                z = place_z + p['push_height']
+
+                for xy in (
+                    behind,
+                    (behind + front) / 2,
+                    front,
+                ):
+                    if self.hand_collides(
+                        xy,
+                        z,
+                        push_yaw,
+                        0.0,
+                    ):
+                        raise MotionError(
+                            '押し出す道筋で手が他のボールなどに当たります'
+                        )
+
+            self.set_ball(MOVING_BALL, ball, diameter)
+
+            self.pick_up(
+                stage,
+                ball,
+                diameter,
+                pick_yaw,
+            )
+
             stage('transport')
+
             self.yaw = place_yaw
-            self.move_hand(*place_xy, place_z + p['lift_height'] + p['grasp_height'], False,
-                           '目標の上への移動')
+
+            self.move_hand(
+                *place_xy,
+                place_z + p['lift_height'] + p['grasp_height'],
+                False,
+                '目標の上への移動',
+            )
+
             stage('release')
-            self.move_hand(*place_xy, place_z + p['release_clearance'] + p['grasp_height'], True,
-                           '置く高さへの下降')
-            self.attach_ball(moving, None, 0.0, attach=False)
-            # 速く開くと指がボールを弾くので、グリッパーだけゆっくり動かす (gripper_params)
-            self.set_gripper(p['gripper_open'], 'グリッパーを開く')
+
+            self.move_hand(
+                *place_xy,
+                place_z + p['release_clearance'] + p['grasp_height'],
+                True,
+                '置く高さへの下降',
+            )
+
+            self.attach_ball(
+                MOVING_BALL,
+                None,
+                0.0,
+                attach=False,
+            )
+
+            self.set_gripper(
+                p['gripper_open'],
+                'グリッパーを開く',
+            )
+
             stage('retreat')
-            self.move_hand(*place_xy, place_z + p['approach_height'], True, '真上への退避')
+
+            self.move_hand(
+                *place_xy,
+                place_z + p['approach_height'],
+                True,
+                '真上への退避',
+            )
 
             if push:
                 stage('push')
-                # 押している間、ボールの中心は手 (gripper_base_link) より push_contact_offset だけ前にある.
-                # 手を「目標 - その分」まで動かせば、ボールの中心が目標に来る
+
                 self.yaw = push_yaw
-                # 指を閉じると指先が下がるので、閉じるのは「立ち入り禁止の箱」を出入りしない短い移動の間だけ
-                carry_z = place_z + p['lift_height'] + p['grasp_height']
-                self.move_hand(*behind, carry_z, False, 'ボールの後ろの上への移動')
-                self.set_gripper(0.0, 'グリッパーを閉じる (押し出し用)')
-                self.move_hand(*behind, z, True, 'ボールの後ろへの下降')
-                self.move_hand(*front, z, True, '押し出し', self.push_params)
-                self.move_hand(*front, carry_z, True, '押し出し後の退避')
+
+                carry_z = (
+                    place_z
+                    + p['lift_height']
+                    + p['grasp_height']
+                )
+
+                self.move_hand(
+                    *behind,
+                    carry_z,
+                    False,
+                    'ボールの後ろの上への移動',
+                )
+
+                self.set_gripper(
+                    0.0,
+                    'グリッパーを閉じる',
+                )
+
+                self.move_hand(
+                    *behind,
+                    z,
+                    True,
+                    'ボールの後ろへの下降',
+                )
+
+                self.move_hand(
+                    *front,
+                    z,
+                    True,
+                    '押し出し',
+                    self.push_params,
+                )
+
+                self.move_hand(
+                    *front,
+                    carry_z,
+                    True,
+                    '押し出し後の退避',
+                )
 
             if p['return_home']:
                 stage('home')
                 self.move_home()
+
         except Exception as e:
-            return self.finish_with_error(goal_handle, result, e, names)
+            return self.finish_with_error(
+                goal_handle,
+                result,
+                e,
+                names,
+            )
 
         self.clear_balls(names)
+
         result.success = True
-        result.message = f'完了 ({"push" if push else "place"}, 目標との誤差は未計測)'
+        result.message = (
+            f'完了 ({"push" if push else "place"})'
+        )
+
         goal_handle.succeed()
         return result
 
-    # ---- 投球 ----
+    # ---------------------------------------------------------
+    # 投球計算・実行
+    # ---------------------------------------------------------
 
-    def throw_style(self, style):
-        p = self.p
-        if style == ThrowBall.Goal.STYLE_UNDERHAND:
-            return ThrowStyle(bend=p['underhand_bend'], wrist=p['underhand_wrist'],
-                  elbow_ref=p['underhand_elbow_ref'],
-                  elbow_ratio=p['underhand_elbow_ratio'])
-        return ThrowStyle(bend=p['underhand_bend'], wrist=p['underhand_wrist'],
-      elbow_ref=p['underhand_elbow_ref'],
-      elbow_ratio=p['underhand_elbow_ratio'])
+    def arm_joints(self, direction, tilt, elbow, bend):
+        """plan_swing の角度をロボットの関節角に対応させる."""
 
-    def arm_joints(self, direction, shoulder, elbow, wrist):
-     """投げる姿勢の関節角を計算する."""
+        angles = {
+            PAN_JOINT: direction,
+            TILT_JOINT: tilt,
+            ELBOW_JOINT: elbow,
+            WRIST_BEND_JOINT: bend,
+            WRIST_JOINT: WRIST_FIXED_ANGLE,
+        }
 
-     names = self.moveit.get_robot_model().get_joint_model_group(
-          self.p['arm_group']).active_joint_model_names
+        q = np.array(
+            [
+                angles.get(name, 0.0)
+                for name in self.arm_joint_names
+            ],
+            dtype=float,
+        )
 
-     angles = throw_joint_angles(self.style, direction, elbow)
-     angles[TILT_JOINT] = shoulder
-     angles[ELBOW_JOINT] = elbow
-     angles[WRIST_BEND_JOINT] = wrist
+        return self.arm_joint_names, q
 
-     return names, np.array([angles.get(n, 0.0) for n in names])
+    def ball_center(self, direction, tilt, elbow, bend):
+        """指定した関節角におけるボール中心位置を計算する."""
 
-    def ball_center(self, direction, elbow):
-        """投げる姿勢で握っているボールの中心の位置 (base_link). 指の向き (gripper の z 軸) に grasp_height 先."""
-        _, q = self.arm_joints(direction, elbow)
+        _, q = self.arm_joints(
+            direction,
+            tilt,
+            elbow,
+            bend,
+        )
+
         state = RobotState(self.moveit.get_robot_model())
-        state.set_joint_group_positions(self.p['arm_group'], q)
-        state.update()
-        tf = state.get_global_link_transform(self.p['ee_link'])
-        return tf[:3, 3] + tf[:3, :3] @ np.array([0.0, 0.0, self.p['grasp_height']])
 
-    def predict_throw(self, direction, elbow, speed):
-        """elbow を通るときに離したボールが落ちる位置. 速度は elbow で微分した位置 × 角速度 (後ろ→前で elbow は減る)."""
-        eps = 1e-4
-        pos = self.ball_center(direction, elbow)
-        vel = (self.ball_center(direction, elbow - eps) - pos) / eps * speed
-        return predict_landing(pos, vel, self.court['ball']['diameter'] / 2,
-                               self.court['court']['surface_z'])
+        state.set_joint_group_positions(
+            self.p['arm_group'],
+            q,
+        )
+        state.update()
+
+        tf = state.get_global_link_transform(
+            self.p['ee_link']
+        )
+
+        # グリッパー座標系の z 軸方向に grasp_height だけ進んだ位置を
+        # ボール中心とする.
+        offset = np.array([
+            0.0,
+            0.0,
+            self.p['grasp_height'],
+        ])
+
+        return (
+            tf[:3, 3]
+            + tf[:3, :3] @ offset
+        )
+
+    def predict_throw(self, direction, release_point):
+        """リリース時の位置と速度から着地点を予測する."""
+
+        (
+            _t,
+            tilt,
+            elbow,
+            bend,
+            tilt_vel,
+            elbow_vel,
+            bend_vel,
+        ) = release_point
+
+        position = self.ball_center(
+            direction,
+            tilt,
+            elbow,
+            bend,
+        )
+
+        velocity = np.array([
+            tilt_vel,
+            elbow_vel,
+            bend_vel,
+        ])
+
+        eps = 1e-5
+
+        next_position = self.ball_center(
+            direction,
+            tilt + tilt_vel * eps,
+            elbow + elbow_vel * eps,
+            bend + bend_vel * eps,
+        )
+
+        ball_velocity = (
+            next_position - position
+        ) / eps
+
+        return predict_landing(
+            position,
+            ball_velocity,
+            self.court['ball']['diameter'] / 2,
+            self.court['court']['surface_z'],
+        )
 
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def send_swing(self, direction, plan):
-     """振りをコントローラに直接送る.
-    振り始める時刻 [s] (このノードの時計) を返す.
-    """
+        """plan_swing の全 points を FollowJointTrajectory に渡す."""
 
-     names, _ = self.arm_joints(direction, 0.0, 0.0, 0.0)
+        names = self.arm_joint_names
 
-     traj = JointTrajectory()
-     traj.joint_names = list(names)
+        traj = JointTrajectory()
+        traj.joint_names = list(names)
 
-     # 軌道開始時刻
-     start = self.now_s() + self.p['swing_start_delay']
+        start = self.now_s() + self.p['swing_start_delay']
 
-     traj.header.stamp = Time(
-         nanoseconds=int(start * 1e9)
-     ).to_msg()
+        traj.header.stamp = Time(
+            nanoseconds=int(start * 1e9)
+        ).to_msg()
 
-     # 投球軌道を登録
-     for (
-        t,
-        tilt,
-        elbow,
-        wrist,
-        tilt_vel,
-        elbow_vel,
-        wrist_vel
-     ) in plan.points:
+        for point_data in plan.points:
+            (
+                t,
+                tilt,
+                elbow,
+                bend,
+                tilt_vel,
+                elbow_vel,
+                bend_vel,
+            ) = point_data
 
-        # 関節角度から各関節の目標位置を作成
-        _, q = self.arm_joints(
-            direction,
-            tilt,
-            elbow,
-            wrist
-        )
-
-        # 各関節の速度
-        v = np.zeros(len(names))
-
-        v[names.index(TILT_JOINT)] = tilt_vel
-        v[names.index(ELBOW_JOINT)] = elbow_vel
-        v[names.index(WRIST_BEND_JOINT)] = wrist_vel
-
-        sec = int(t)
-
-        point = JointTrajectoryPoint(
-            positions=q.tolist(),
-            velocities=v.tolist(),
-            time_from_start=Duration(
-                sec=sec,
-                nanosec=int((t - sec) * 1e9)
+            _, q = self.arm_joints(
+                direction,
+                tilt,
+                elbow,
+                bend,
             )
-        )
 
-        traj.points.append(point)
+            v = np.zeros(len(names))
 
-     # 軌道をコントローラに送信
-     goal = FollowJointTrajectory.Goal(
-        trajectory=traj
-     )
+            v[names.index(TILT_JOINT)] = tilt_vel
+            v[names.index(ELBOW_JOINT)] = elbow_vel
+            v[names.index(WRIST_BEND_JOINT)] = bend_vel
 
-     if not self.arm_client.wait_for_server(timeout_sec=5.0):
-        raise MotionError('アームのコントローラに接続できません')
+            sec = int(t)
+            nanosec = int((t - sec) * 1e9)
 
-     future = self.arm_client.send_goal_async(goal)
+            traj_point = JointTrajectoryPoint()
+            traj_point.positions = q.tolist()
+            traj_point.velocities = v.tolist()
+            traj_point.time_from_start = Duration(
+                sec=sec,
+                nanosec=nanosec,
+            )
 
-     return start, future
+            traj.points.append(traj_point)
+
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory = traj
+
+        if not self.arm_client.wait_for_server(timeout_sec=5.0):
+            raise MotionError(
+                'アームのコントローラに接続できません'
+            )
+
+        future = self.arm_client.send_goal_async(goal)
+
+        return start, future
 
     def open_gripper_now(self):
         goal = ParallelGripperCommand.Goal()
+
         goal.command.name = [FINGER_JOINT]
         goal.command.position = [self.p['gripper_open']]
         goal.command.effort = [10.0]
-        self.gripper_client.send_goal_async(goal)
 
-    def measured_release_elbow(self, after):
+        return self.gripper_client.send_goal_async(goal)
+
+    def measured_release_position(self, after):
+        """指が開いた時点の肘角度から実際のリリース距離を求める."""
+
         with self.joint_log_lock:
             log = list(self.joint_log)
+
         threshold = self.p['gripper_open'] - 0.02
+
         for stamp, joints in log:
-            if stamp >= after and joints.get(FINGER_JOINT, 0.0) > threshold:
-                joint_angle = joints.get(ELBOW_JOINT, float('nan'))
-                if not np.isfinite(joint_angle) or self.style.elbow_ratio == 0:
-                    return float('nan')
-                return self.style.elbow_ref - (
-                    joint_angle - self.style.elbow_ref
-                ) / self.style.elbow_ratio
+            if stamp < after:
+                continue
+
+            finger = joints.get(FINGER_JOINT, 0.0)
+
+            if finger <= threshold:
+                continue
+
+            elbow = joints.get(ELBOW_JOINT, float('nan'))
+
+            if not np.isfinite(elbow):
+                return float('nan')
+
+            distance_squared = (
+                link1**2
+                + link2**2
+                + 2.0 * link1 * link2 * math.cos(elbow)
+            )
+
+            return math.sqrt(max(0.0, distance_squared))
 
         return float('nan')
+
+    def release_position_from_tilt(self, tilt):
+        """投球テーブルの release_tilt [rad] を距離 [m] に変換する."""
+
+        elbow = math.pi - 2.0 * tilt
+
+        distance_squared = (
+            link1**2
+            + link2**2
+            + 2.0 * link1 * link2 * math.cos(elbow)
+        )
+
+        return math.sqrt(max(0.0, distance_squared))
+
     def choose_aim(self, goal, result):
-        """aim: true のとき、表から投げ方を決めて result に書く. 決められなければ理由の文字列を返す."""
+        """投球テーブルから投球条件を決める."""
+
         path = self.p['throw_table'] or os.path.join(
-            get_package_share_directory('boccia_manipulation'), 'config', 'throw_table.yaml')
-        entries = targeting.load_table(path) if os.path.exists(path) else []
-        styles = {ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
-                  ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',)}.get(goal.style, targeting.STYLES)
+            get_package_share_directory('boccia_manipulation'),
+            'config',
+            'throw_table.yaml',
+        )
+
+        entries = (
+            targeting.load_table(path)
+            if os.path.exists(path)
+            else []
+        )
+
+        styles = {
+            ThrowBall.Goal.STYLE_OVERHAND: ('overhand',),
+            ThrowBall.Goal.STYLE_UNDERHAND: ('underhand',),
+        }.get(
+            goal.style,
+            targeting.STYLES,
+        )
+
         if not [e for e in entries if e.style in styles]:
-            return f'狙うための表 {path} に{"・".join(styles)}の記録がありません (README の「狙って投げる」)'
-        chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles)
+            return (
+                f'投球テーブル {path} に '
+                f'{"・".join(styles)} の記録がありません'
+            )
+
+        chosen = targeting.aim(
+            entries,
+            goal.target.x,
+            goal.target.y,
+            styles,
+        )
+
         if chosen is None:
-            lo, hi = targeting.reach_range(entries, styles)
-            distance = np.hypot(goal.target.x, goal.target.y)
-            return (f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) は根元から {distance:.3f} m で、'
-                    f'表の届く範囲 {lo:.3f}〜{hi:.3f} m の外です')
-        result.style = (ThrowBall.Goal.STYLE_UNDERHAND if chosen.style == 'underhand'
-                        else ThrowBall.Goal.STYLE_OVERHAND)
-        result.direction, result.swing_speed = chosen.direction, chosen.speed
-        result.release_tilt, result.expected_spread = chosen.release_tilt, chosen.spread
+            reach = targeting.reach_range(entries, styles)
+
+            if reach is None:
+                return '投球テーブルに有効な記録がありません'
+
+            distance = math.hypot(
+                goal.target.x,
+                goal.target.y,
+            )
+
+            return (
+                f'目標までの距離 {distance:.3f} m は、'
+                f'投球テーブルの範囲 '
+                f'{reach[0]:.3f}〜{reach[1]:.3f} m の外です'
+            )
+
+        result.style = (
+            ThrowBall.Goal.STYLE_UNDERHAND
+            if chosen.style == 'underhand'
+            else ThrowBall.Goal.STYLE_OVERHAND
+        )
+
+        result.direction = chosen.direction
+        result.swing_speed = chosen.speed
+
+        result.release_position = (
+            self.release_position_from_tilt(
+                chosen.release_tilt
+            )
+        )
+
+        result.expected_spread = chosen.spread
+
         return None
+
+    def check_swing_joint_limits(self, direction, plan):
+        """軌道中の全関節角が可動範囲内か確認する."""
+
+        for index, point in enumerate(plan.points):
+            _, tilt, elbow, bend = point[:4]
+
+            names, q = self.arm_joints(
+                direction,
+                tilt,
+                elbow,
+                bend,
+            )
+
+            outside = []
+
+            for name, angle in zip(names, q):
+                joint_index = self.arm_joint_names.index(name)
+
+                lo = self.joint_min[joint_index]
+                hi = self.joint_max[joint_index]
+
+                if not lo - 1e-6 <= angle <= hi + 1e-6:
+                    outside.append(
+                        f'{name}={angle:.3f} '
+                        f'(範囲 {lo:.3f}〜{hi:.3f})'
+                    )
+
+            if outside:
+                raise MotionError(
+                    f'投球軌道の {index} 番目の点が関節範囲外です: '
+                    + ', '.join(outside)
+                )
+
+    def move_to_swing_start(self, direction, plan):
+        """plan_swing の最初の姿勢へ MoveIt で移動する."""
+
+        first = plan.points[0]
+
+        _, q_start = self.arm_joints(
+            direction,
+            first[1],
+            first[2],
+            first[3],
+        )
+
+        state = RobotState(self.moveit.get_robot_model())
+
+        state.set_joint_group_positions(
+            self.p['arm_group'],
+            q_start,
+        )
+        state.update()
+
+        self.arm.set_start_state_to_current_state()
+        self.arm.set_goal_state(robot_state=state)
+
+        self.run_free('投球の振り始めの姿勢への移動')
+
     def execute_throw(self, goal_handle):
         goal = goal_handle.request
         ball = goal.ball.position
+
         result = ThrowBall.Result()
-        self.get_logger().info('投球準備姿勢への移動が完了しました')
+
+        stage = self.stage_reporter(
+            goal_handle,
+            ThrowBall.Feedback,
+        )
+
         if goal.aim:
             error = self.choose_aim(goal, result)
+
             if error:
-                self.get_logger().error(error)
+                result.success = False
                 result.message = error
                 goal_handle.abort()
                 return result
-        elif goal.style == ThrowBall.Goal.STYLE_AUTO:
-            result.message = 'STYLE_AUTO は aim: true のときだけ使えます'
-            goal_handle.abort()
-            return result
-        else:
-            result.style, result.direction = goal.style, goal.direction
-            result.swing_speed = goal.swing_speed
-            result.release_elbow = goal.release_elbow
 
-            # ここから下は result に入れた投げ方を使う
-            direction, speed, release_elbow = (
-            result.direction,
-            result.swing_speed,
-            result.release_elbow
-            )
-        underhand = result.style == ThrowBall.Goal.STYLE_UNDERHAND
-        aimed = f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) を狙う, ' if goal.aim else ''
+        else:
+            if goal.style == ThrowBall.Goal.STYLE_AUTO:
+                result.success = False
+                result.message = (
+                    'STYLE_AUTO は aim: true のときだけ使えます'
+                )
+                goal_handle.abort()
+                return result
+
+            result.style = goal.style
+            result.direction = goal.direction
+            result.swing_speed = goal.swing_speed
+            result.release_position = goal.release_position
+            result.expected_spread = 0.0
+
+        direction = result.direction
+        speed = result.swing_speed
+        release_position = result.release_position
+
+        underhand = (
+            result.style == ThrowBall.Goal.STYLE_UNDERHAND
+        )
+
         self.get_logger().info(
-            f'投球: {aimed}ボール({ball.x:.3f}, {ball.y:.3f}) 向き {np.degrees(direction):.1f}° '
-            f'速さ {speed:.2f} rad/s 離す角度 {release_elbow:+.3f} rad '
-            f'[{"下投げ" if underhand else "上投げ"}]')
-        stage = self.stage_reporter(goal_handle, ThrowBall.Feedback)
-        p = self.p
-        self.style = self.throw_style(result.style)
-        obstacles = list(goal.obstacles)
-        names, diameter = self.add_obstacles(goal.ball, obstacles)
+            f'投球条件: direction={direction:.3f} rad, '
+            f'speed={speed:.3f} m/s, '
+            f'release_position={release_position:.3f} m, '
+            f'style={"underhand" if underhand else "overhand"}'
+        )
+
+        names, diameter = self.add_obstacles(
+            goal.ball,
+            list(goal.obstacles),
+        )
+
         try:
             stage('check')
-            # 下投げは「減速し始め = 離れる瞬間」なので、離す角度から先の一定速の区間を作らない
-            plan = plan_swing(speed, release_elbow, p['swing_accel'],
-                              margin_after=0.0 if underhand else 0.15)
-            for elbow in (plan.start_elbow, plan.end_elbow):
-                joint_names, q = self.arm_joints(direction, elbow)
-                # 本当の可動範囲で確かめる (内側に狭めた範囲だと、上投げの肘 0 (上限ちょうど) が範囲外になる)
-                outside = [n for n, a, lo, hi in zip(joint_names, q, self.joint_min, self.joint_max)
-                           if not lo - 1e-6 <= a <= hi + 1e-6]
-                if outside:
-                    raise MotionError(f'振りの{"始め" if elbow == plan.start_elbow else "終わり"}で '
-                                      f'{", ".join(outside)} が可動範囲を超えます '
-                                      '(速さを下げるか、離す角度を変えてください)')
-            predicted = self.predict_throw(direction, release_elbow, speed)
-            self.set_ball(MOVING_BALL, None, 0.0, add=False)
-            fingers = (p['gripper_open'], p['gripper_holding'])
-            # 投げるときは、なるべく既定の向き (狙いの表を測ったときと同じ向き) でつかむ.
-            # 75 mm のボールは握りが浅く、つかむ向きが変わると手の中でのボールの位置が変わって、
-            # 同じ振り方でも 8 cm ほど手前に落ちた. 指が他のボールに当たるときだけ向きを変える
+
+            if speed <= 0.0:
+                raise MotionError(
+                    'swing_speed は 0 より大きい値にしてください'
+                )
+
+            if release_position <= 0.0:
+                raise MotionError(
+                    'release_position は 0 より大きい値にしてください'
+                )
+
+            self.set_ball(
+                MOVING_BALL,
+                None,
+                0.0,
+                add=False,
+            )
+
+            fingers = (
+                self.p['gripper_open'],
+                self.p['gripper_holding'],
+            )
+
             pick_yaw = self.find_free_yaw(
-                [((ball.x, ball.y), ball.z + p['grasp_height'], f) for f in fingers],
-                DEFAULT_YAW_DEG, 'つかむ場所')
+                [
+                    (
+                        (ball.x, ball.y),
+                        ball.z + self.p['grasp_height'],
+                        finger,
+                    )
+                    for finger in fingers
+                ],
+                DEFAULT_YAW_DEG,
+                '投球ボールをつかむ場所',
+            )
+
             if pick_yaw != DEFAULT_YAW_DEG:
                 self.get_logger().warning(
-                    f'隣のボールに指が当たるので、いつもと違う向き ({pick_yaw:.0f}°) でつかみます. '
-                    '狙いがずれるかもしれません (置き場のボールは指が開く向き (y) と直角の x 方向に並べる)')
-            self.set_ball(MOVING_BALL, ball, diameter)
+                    'ボールをつかむ向きが既定の -90 度から変わりました。'
+                    '投球テーブルの測定時と条件が変わる可能性があります。'
+                )
 
-            stage('windup')   # 腕をまっすぐ上に伸ばし、後ろに倒した姿勢 (振り始め) へ
-            _, q_start = self.arm_joints(direction, plan.start_elbow)
-            self.run_free('振り始めの姿勢への移動')
-            self.get_logger().info('振り始め姿勢への移動が完了しました')
+            self.set_ball(
+                MOVING_BALL,
+                ball,
+                diameter,
+            )
+
+            # ボールを実際につかむ.
+            self.pick_up(
+                stage,
+                ball,
+                diameter,
+                pick_yaw,
+            )
+
+            # ボールを持ち上げた後の実際の姿勢・速度・加速度を
+            # 投球軌道の初期条件として取得する.
+            stage('swing_state')
+            initial = self.current_swing_state()
+
+            # plan_swing で肩・肘・手首の軌道を計算する.
+            stage('plan_swing')
+            plan = plan_swing(
+                bend=initial['bend'],
+                tilt=initial['tilt'],
+                elbow=initial['elbow'],
+                release_position=release_position,
+                target_x=float(goal.target.x if goal.aim else ball.x),
+                target_y=float(goal.target.y if goal.aim else ball.y),
+                target_angle=float(direction),
+                accele=float(self.p['swing_accel']),
+                tilt_speed=initial['tilt_speed'],
+                tilt_accele=initial['tilt_accele'],
+                elbow_accele=initial['elbow_accele'],
+                bend_accele=initial['bend_accele'],
+                speed=float(speed),
+                elbow_speed=initial['elbow_speed'],
+                bend_speed=initial['bend_speed'],
+                angle_speed=initial['angle_speed'],
+                margin_before=0.1,
+                margin_after=0.15,
+            )
+
+            if not plan.points:
+                raise MotionError(
+                    'plan_swing が投球軌道 points を返しませんでした'
+                )
+
+            # send_swing が使う7要素の軌道点と時刻を検証する.
+            previous_time = -math.inf
+            for index, point in enumerate(plan.points):
+                if len(point) != 7:
+                    raise MotionError(
+                        f'plan_swing の points[{index}] は7要素ではありません: '
+                        f'{len(point)} 要素'
+                    )
+
+                values = np.asarray(point, dtype=float)
+                if not np.all(np.isfinite(values)):
+                    raise MotionError(
+                        f'plan_swing の points[{index}] に有限でない値があります'
+                    )
+
+                point_time = float(point[0])
+                if point_time < 0.0 or point_time <= previous_time:
+                    raise MotionError(
+                        f'plan_swing の points[{index}] の時刻が昇順ではありません'
+                    )
+                previous_time = point_time
+
+            if not math.isfinite(float(plan.release_time)):
+                raise MotionError('plan.release_time が有限値ではありません')
+
+            if not (
+                float(plan.points[0][0])
+                <= float(plan.release_time)
+                <= float(plan.points[-1][0])
+            ):
+                raise MotionError(
+                    'plan.release_time が軌道 points の時間範囲外です'
+                )
+
+            # 全軌道点の関節可動範囲を確認する.
+            self.check_swing_joint_limits(direction, plan)
+
+            # リリース時刻に最も近い軌道点から着地点を予測する.
+            release_point = min(
+                plan.points,
+                key=lambda point: abs(
+                    float(point[0]) - float(plan.release_time)
+                ),
+            )
+            predicted = self.predict_throw(direction, release_point)
+
+            if len(predicted) < 2 or not np.all(
+                np.isfinite(np.asarray(predicted[:2], dtype=float))
+            ):
+                raise MotionError(
+                    '投球の予測着地点が有限値ではありません'
+                )
+
+            # plan_swing が計算した最初の姿勢へ移動.
+            stage('windup')
+
+            self.move_to_swing_start(
+                direction,
+                plan,
+            )
+
             stage('swing')
-            start, sent = self.send_swing(direction, plan)
-            release_at = (start + plan.release_time - goal.release_lead
-                          - (p['underhand_open_lead'] if underhand else 0.0))
-            while self.now_s() < release_at:      # 決めた時刻まで待って指を開く
-                time.sleep(0.0005)
-            self.open_gripper_now()
-            commanded = self.now_s()
-            self.attach_ball(MOVING_BALL, None, 0.0, attach=False)
+
+            start, sent = self.send_swing(
+                direction,
+                plan,
+            )
+
+            # コントローラが軌道を受け付けたことを確認してから
+            # リリース時刻を待つ.
             while not sent.done():
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('投球がキャンセルされました')
                 time.sleep(0.01)
-            handle = sent.result()
-            if not handle.accepted:
-                raise MotionError('振りの軌道をコントローラが受け付けませんでした')
-            done = handle.get_result_async()
-            while not done.done():
+
+            arm_handle = sent.result()
+            if arm_handle is None or not arm_handle.accepted:
+                raise MotionError(
+                    '振りの軌道をコントローラが受け付けませんでした'
+                )
+
+            arm_result_future = arm_handle.get_result_async()
+
+            # 指を開くタイミング.
+            # release_lead はアクションの指定値 [s].
+            open_lead = goal.release_lead
+
+            if underhand:
+                open_lead += self.p['underhand_open_lead']
+
+            release_at = (
+                start
+                + plan.release_time
+                - open_lead
+            )
+
+            while self.now_s() < release_at:
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('投球がキャンセルされました')
+
+                time.sleep(0.001)
+
+            # 指を開く指令を出す.
+            gripper_future = self.open_gripper_now()
+            commanded = self.now_s()
+
+            # ボールを手から外す.
+            self.attach_ball(
+                MOVING_BALL,
+                None,
+                0.0,
+                attach=False,
+            )
+
+            # アーム軌道の実行結果を待つ.
+            while not arm_result_future.done():
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('投球がキャンセルされました')
+
                 time.sleep(0.01)
-            time.sleep(0.3)   # joint_states が届くのを少し待つ
-            result.actual_release_tilt = self.measured_release_elbow(commanded)
-            result.predicted_landing.x, result.predicted_landing.y = predicted
+
+            arm_result = arm_result_future.result()
+
+            if arm_result is None:
+                raise MotionError(
+                    'アーム軌道の実行結果を取得できませんでした'
+                )
+
+            if arm_result.status != 4:
+                raise MotionError(
+                    f'アーム軌道の実行に失敗しました: status={arm_result.status}'
+                )
+
+            # グリッパーのゴール受付を確認する.
+            while not gripper_future.done():
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('投球がキャンセルされました')
+                time.sleep(0.01)
+
+            gripper_handle = gripper_future.result()
+            if gripper_handle is None or not gripper_handle.accepted:
+                raise MotionError(
+                    'グリッパーを開く指令を受け付けませんでした'
+                )
+
+            gripper_result_future = gripper_handle.get_result_async()
+            while not gripper_result_future.done():
+                if goal_handle.is_cancel_requested:
+                    raise MotionError('投球がキャンセルされました')
+                time.sleep(0.01)
+
+            gripper_result = gripper_result_future.result()
+            if gripper_result is None or gripper_result.status != 4:
+                raise MotionError(
+                    'グリッパーを開く動作に失敗しました'
+                )
+
+            time.sleep(0.3)
+
+            result.actual_release_position = (
+                self.measured_release_position(commanded)
+            )
+
+            result.predicted_landing.x = float(predicted[0])
+            result.predicted_landing.y = float(predicted[1])
             result.predicted_landing.z = diameter / 2
 
-            stage('home')
-            self.move_home()
+            if self.p['return_home']:
+                stage('home')
+                self.move_home()
+
         except Exception as e:
-            return self.finish_with_error(goal_handle, result, e, names)
+            return self.finish_with_error(
+                goal_handle,
+                result,
+                e,
+                names,
+            )
 
         self.clear_balls(names)
+
         result.success = True
-        result.message = (f'投げました (予想の落下位置 {predicted[0]:.3f}, {predicted[1]:.3f}、'
-                          f'指が開き始めた角度 {result.actual_release_tilt:+.3f} rad)')
+
+        result.message = (
+            f'投げました。予測着地点: '
+            f'({predicted[0]:.3f}, {predicted[1]:.3f}), '
+            f'実測リリース位置: '
+            f'{result.actual_release_position:.3f} m'
+        )
+
         self.get_logger().info(result.message)
+
         goal_handle.succeed()
         return result
 
 
 def main():
     rclpy.init()
+
     node = MoveBallServer()
+
     executor = MultiThreadedExecutor()
     executor.add_node(node)
+
     try:
         executor.spin()
     except KeyboardInterrupt:
@@ -968,6 +1902,6 @@ def main():
         node.destroy_node()
         rclpy.try_shutdown()
 
-    
+
 if __name__ == '__main__':
     main()
