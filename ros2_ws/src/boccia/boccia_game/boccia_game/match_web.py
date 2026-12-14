@@ -50,6 +50,7 @@ class MatchWeb(Node):
         config = {
             'court': [x, x + court['length'], y, y + court['width']],
             'supply': [supply['x_min'], supply['x_max'], supply['y_min'], supply['y_max']],
+            'balls_per_team': settings.get('balls_per_team', 6),
             'ball_radius': ball['diameter'] / 2,
             'jack_radius': ball.get('jack_diameter', ball['diameter']) / 2,
             'robot_color': settings['team_color'],

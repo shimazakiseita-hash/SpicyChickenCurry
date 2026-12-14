@@ -35,7 +35,7 @@ let pending = false;
 let cancelService;
 let toastTimer;
 let demoTimer;
-let totals = { robot: 3, human: 3 };
+let totals = { robot: 6, human: 6 };   // 試合の球数 (config.json の balls_per_team で上書き)
 
 function record(message) {
   if (!message) return;
@@ -64,7 +64,10 @@ function result(message, success) {
 
 function updateState(next) {
   if (next.message !== state.message) record(next.message);
-  if (next.match_id !== state.match_id) totals = { robot: 3, human: 3 };
+  if (next.match_id !== state.match_id) {
+    const n = (config && config.balls_per_team) || 6;
+    totals = { robot: n, human: n };
+  }
   state = next;
   receivedState = true;
   render();
@@ -304,7 +307,8 @@ function layoutCourt() {
 
   // コートの手前の床は短く描き、机の置き場は別の縮尺で描く.
   const supplyScale = Math.min(height * .10 / (sx1 - sx0), width * .18 / (sy1 - sy0));
-  const supplyCenter = width * .73;
+  // 置き場は上から見た向きに合わせて描く (+y が左). 左後ろなら左下、右後ろなら右下
+  const supplyCenter = width * ((sy0 + sy1) / 2 > 0 ? .27 : .73);
   const supplyTop = edge + 8 * unit;
   view = {
     width, height, unit, scale, center, base, edge,
@@ -641,7 +645,7 @@ function showDemo(phase) {
 async function start() {
   if (demo) {
     config = {
-      court: [.60, 1.50, -.50, .50], supply: [-.25, .05, -.45, -.25],
+      court: [.60, 1.50, -.50, .50], supply: [-.25, .05, .23, .48], balls_per_team: 6,
       ball_radius: .0375, jack_radius: .0375, robot_color: "red", throw_roll: .08,
       sim_place: true
     };
@@ -654,6 +658,7 @@ async function start() {
       const response = await fetch("config.json");
       if (!response.ok) throw new Error();
       config = await response.json();
+      totals = { robot: config.balls_per_team || 6, human: config.balls_per_team || 6 };
     } catch {
       byId("connection").textContent = "コートの設定を読めません。match_web.launch.py を起動してください";
       byId("connection").hidden = false;
