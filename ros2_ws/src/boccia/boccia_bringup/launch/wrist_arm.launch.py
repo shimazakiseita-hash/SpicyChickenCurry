@@ -14,6 +14,7 @@ TF: base_link → camera_link は URDF (use_d435:=true の公式マウンタの�
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.substitutions import LaunchConfiguration
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 
@@ -30,7 +31,7 @@ def generate_launch_description():
         launch_arguments={
             'camera_namespace': '',
             'camera_name': 'camera',
-            'device_type': 'd415',
+            'device_type': LaunchConfiguration('camera'),
             'align_depth.enable': 'true',
             'rgb_camera.color_profile': '640,480,30',
             'depth_module.depth_profile': '640,480,30',
@@ -38,6 +39,8 @@ def generate_launch_description():
     return LaunchDescription([
         # URDF に手首のカメラを入れる (crane_x7_control と move_group がこの名前の引数を読む)
         DeclareLaunchArgument('use_d435', default_value='true'),
+        # 手首に付けた RealSense の種類 (rs_launch.py の device_type). D435 を付けたときは camera:=d435
+        DeclareLaunchArgument('camera', default_value='d415'),
         DeclareLaunchArgument('rviz_config', default_value=rviz_config),
         move_group, control, realsense,
     ])
