@@ -108,7 +108,7 @@ def choose_game_target(jack: tuple[float, float], balls: list[Ball], standoff: f
                        clearance: float, court: tuple[float, float, float, float],
                        reach: tuple[float, float], court_margin: float = 0.04, roll: float = 0.0,
                        angles_deg=(0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180),
-                       rings=(1.0, 1.5, 2.0)):
+                       rings=(1.0, 1.5, 2.0), can_aim=None):
     """試合で次に狙う位置. 見つからなければ None.
 
     ジャックのまわり standoff の距離の点を、ロボット側 (角度 0) から順に回して調べ、最初に条件を満たす点を返す.
@@ -131,7 +131,9 @@ def choose_game_target(jack: tuple[float, float], balls: list[Ball], standoff: f
             if not inside_rect(x, y, court, court_margin):
                 continue
             dist = math.hypot(x, y)
-            if not reach[0] <= dist <= reach[1]:
+            if dist == 0 or not reach[0] <= dist <= reach[1]:
+                continue
+            if can_aim is not None and not can_aim(x, y):
                 continue
             landing = (x - x / dist * roll, y - y / dist * roll)
 
@@ -153,8 +155,8 @@ FALLBACK_LEVELS = (
 )
 
 
-def choose_game_target_always(jack, balls, standoff, clearance, court, reach, roll=0.0, court_margin=0.04):
-    """choose_game_target の条件を少しずつゆるめて、必ず狙いを 1 つ返す. (x, y, 説明)
+def choose_game_target_always(jack, balls, standoff, clearance, court, reach, roll=0.0, court_margin=0.04, can_aim=None):
+    """choose_game_target の条件を少しずつゆるめて、狙いを探す. (x, y, 説明)、届く場所が無ければ None.
 
     本物のボッチャでは盤面が混んでいても必ず投げるので、見つからないときは
     (1) ほかの球との間を半分にする (2) 落ちてから止まるまでの道筋を気にしない (当てて押してもよい)
@@ -162,15 +164,19 @@ def choose_game_target_always(jack, balls, standoff, clearance, court, reach, ro
     """
     for note, scale, use_path in FALLBACK_LEVELS:
         point = choose_game_target(jack, balls, standoff, clearance * scale, court, reach,
-                                   court_margin=court_margin, roll=roll if use_path else 0.0)
+                                   court_margin=court_margin, roll=roll if use_path else 0.0,
+                                   can_aim=can_aim)
         if point is not None:
             return point[0], point[1], note
     # (3) ジャックを狙う. 根元から見たジャックの向きの線の上で、届く範囲とコートの中に収める
     jx, jy = jack
-    dist = max(math.hypot(jx, jy), 1e-6)
+    dist = math.hypot(jx, jy)
+    if dist == 0:
+        return None
     x0, x1, y0, y1 = court
     for d in sorted({min(max(dist, reach[0]), reach[1]), reach[0], reach[1]}, key=lambda d: abs(d - dist)):
         x, y = jx / dist * d, jy / dist * d
-        if x0 <= x <= x1 and y0 <= y <= y1:
+        if (x0 <= x <= x1 and y0 <= y <= y1
+                and (can_aim is None or can_aim(x, y))):
             return x, y, 'ほかに狙える場所が無いので、ジャックを狙う。'
-    return jx, jy, 'ほかに狙える場所が無いので、ジャックを狙う。'
+    return None

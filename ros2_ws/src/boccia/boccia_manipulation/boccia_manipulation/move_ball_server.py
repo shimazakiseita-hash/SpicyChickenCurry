@@ -49,6 +49,7 @@ from contextlib import contextmanager
 import numpy as np
 import rclpy
 import yaml
+from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import MoveBall, ThrowBall
 from boccia_interfaces.msg import Ball, BallArray
@@ -123,6 +124,30 @@ PENDULUM_FLOOR_Z = -0.75
 
 class MotionError(Exception):
     """計画または実行に失敗した."""
+
+
+def check_swing_result(done):
+    """振りの結果が届いていれば、最後まで終わったか確かめる."""
+    if done.done():
+        response = done.result()
+        code = response.result.error_code
+        if (response.status != GoalStatus.STATUS_SUCCEEDED
+                or code != FollowJointTrajectory.Result.SUCCESSFUL):
+            raise MotionError(f'振りが最後まで終わりませんでした (error_code {code})')
+
+
+def check_gripper_open(response, angle):
+    """指を開く指令の結果と、実際に開いたときの角度を確かめる."""
+    if response.status != GoalStatus.STATUS_SUCCEEDED or not response.result.reached_goal:
+        raise MotionError('指を開く指令が最後まで終わりませんでした')
+    if not math.isfinite(angle):
+        raise MotionError('指が開いたか確認できません')
+
+
+def wait_until_done(future, deadline):
+    while not future.done() and time.monotonic() < deadline:
+        time.sleep(0.001)
+    return future.done()
 
 
 def plan_pendulum(speed, release_tilt, ready_tilt, takeback, accel):
@@ -306,6 +331,8 @@ class MoveBallServer(Node):
             ('look_min_fraction', 0.5),   # 見つけた姿勢で、これ以上の割合の画像に写っていれば採用する
             # カメラで見た位置のずれの補正 [m] (実機: つかんで測る)
             ('look_bias_x', 0.0), ('look_bias_y', 0.0),
+            ('swing_result_timeout', 10.0),    # 振りの結果を待つ時間 [s]
+            ('gripper_result_timeout', 5.0),   # 指を開く指令の受付と結果を待つ時間 [s]
             ('arm_controller', '/crane_x7_arm_controller/follow_joint_trajectory'),
             ('gripper_controller', '/crane_x7_gripper_controller/gripper_cmd'),
         ]
@@ -676,7 +703,7 @@ class MoveBallServer(Node):
 
     def finish_with_error(self, goal_handle, result, error, names, roll_retreat_z=None, recover=True):
         """失敗したときの後片付け. MotionError 以外 (想定外の例外) でも必ずアクションを終わらせる."""
-        if roll_retreat_z is None or not self.p['recover_on_error']:
+        if roll_retreat_z is None or not recover or not self.p['recover_on_error']:
             self.clear_balls(names)
         if recover and self.p['recover_on_error']:
             # 手がボールを握ったまま途中で止まっていると、次の動作が始められないので、
@@ -1119,20 +1146,32 @@ class MoveBallServer(Node):
         if position[2] < height:
             self.move_hand(position[0], position[1], height, True, '転がしたあとの持ち上げ')
 
-    def cancel_late_swing(self, sent):
+    def cancel_controller_goal(self, sent):
         try:
             handle = sent.result()
             if handle.accepted:
                 handle.cancel_goal_async()
         except Exception as e:
-            self.get_logger().error(f'遅れた振りを止められませんでした: {e}')
+            self.get_logger().error(f'コントローラの指令を止められませんでした: {e}')
 
     def open_gripper_now(self):
         goal = ParallelGripperCommand.Goal()
         goal.command.name = [FINGER_JOINT]
         goal.command.position = [self.p['gripper_open']]
         goal.command.effort = [10.0]
-        self.gripper_client.send_goal_async(goal)
+        deadline = time.monotonic() + self.p['gripper_result_timeout']
+        sent = self.gripper_client.send_goal_async(goal)
+        if not wait_until_done(sent, deadline):
+            sent.add_done_callback(self.cancel_controller_goal)
+            raise MotionError('指を開く指令の受付が時間切れになりました')
+        handle = sent.result()
+        if not handle.accepted:
+            raise MotionError('指を開く指令をコントローラが受け付けませんでした')
+        done = handle.get_result_async()
+        if not wait_until_done(done, deadline):
+            self.cancel_controller_goal(sent)
+            raise MotionError('指を開く指令の結果が時間切れになりました')
+        return done.result()
 
     def measured_release_tilt(self, after, joint=TILT_JOINT):
         """指を開く指令のあと、指が開き始めたときの振る関節の角度を探す."""
@@ -1242,6 +1281,7 @@ class MoveBallServer(Node):
         names, diameter = self.add_obstacles(goal.ball, obstacles)
         roll_retreat_z = None
         motion_started = False
+        swing_started = False
         try:
             stage('check')
             if roll:
@@ -1333,42 +1373,57 @@ class MoveBallServer(Node):
                 self.move_to_throw_pose(direction, plan.start_tilt, '振り始めの姿勢への移動')
 
             stage('swing')
+            swing_started = True
             if roll:
                 start, sent = self.send_throw_trajectory(traj)
             else:
                 start, sent = self.send_swing(direction, plan, sidearm_tilt)
+            deadline = time.monotonic() + p['swing_result_timeout']
             release_at = (start + release_time - goal.release_lead
                           - (p['underhand_open_lead'] if underhand else 0.0))
-            while not sent.done() and self.now_s() < release_at:
+            while (not sent.done() and self.now_s() < release_at
+                   and time.monotonic() < deadline and not goal_handle.is_cancel_requested):
                 time.sleep(0.0005)
+            if goal_handle.is_cancel_requested:
+                sent.add_done_callback(self.cancel_controller_goal)
+                raise MotionError('キャンセルされました')
             if not sent.done() or self.now_s() >= release_at:
-                # 遅れて受け付けられた振りは止める
-                sent.add_done_callback(self.cancel_late_swing)
+                sent.add_done_callback(self.cancel_controller_goal)
                 raise MotionError('指を開く時刻までに振りの軌道が受け付けられませんでした')
             handle = sent.result()
             if not handle.accepted:
                 raise MotionError('振りの軌道をコントローラが受け付けませんでした')
             done = handle.get_result_async()
             try:
-                while self.now_s() < release_at and not goal_handle.is_cancel_requested:
+                while self.now_s() < release_at:
+                    check_swing_result(done)
+                    if goal_handle.is_cancel_requested:
+                        raise MotionError('キャンセルされました')
+                    if time.monotonic() >= deadline:
+                        raise MotionError('指を開く時刻までの待ち時間が切れました')
                     time.sleep(0.0005)
                 if goal_handle.is_cancel_requested:
                     raise MotionError('キャンセルされました')
-                self.open_gripper_now()
-                result.released = True
+                check_swing_result(done)
+                if time.monotonic() >= deadline:
+                    raise MotionError('指を開く時刻までの待ち時間が切れました')
                 commanded = self.now_s()
+                opened = self.open_gripper_now()
+                time.sleep(0.3)   # joint_states が届くのを少し待つ
+                angle = self.measured_release_tilt(commanded, PAN_JOINT if sidearm else TILT_JOINT)
+                if not roll:
+                    result.actual_release_tilt = angle
+                check_gripper_open(opened, angle)
+                result.released = True
                 self.attach_ball(MOVING_BALL, None, 0.0, attach=False)
             finally:
-                # 指を開かなかったときも、振りは途中で止めずに最後まで終える
+                # 指を開かなかったときも、期限までは振りを止めずに最後まで待つ
                 # (速く振っている途中で止めると、実機では関節に大きな負荷がかかる)
-                while not done.done():
-                    time.sleep(0.01)
-            code = done.result().result.error_code
-            if code != FollowJointTrajectory.Result.SUCCESSFUL:
-                raise MotionError(f'振りが最後まで終わりませんでした (error_code {code})')
-            if not roll:
-                time.sleep(0.3)   # joint_states が届くのを少し待つ
-                result.actual_release_tilt = self.measured_release_tilt(commanded, PAN_JOINT if sidearm else TILT_JOINT)
+                if not wait_until_done(done, deadline):
+                    self.cancel_controller_goal(sent)
+                    raise MotionError('振りの結果が時間切れになりました')
+            check_swing_result(done)
+            swing_started = False
             result.predicted_landing.x, result.predicted_landing.y = predicted
             surface = PENDULUM_FLOOR_Z if pendulum else self.court['court']['surface_z']
             result.predicted_landing.z = surface + diameter / 2
@@ -1383,8 +1438,10 @@ class MoveBallServer(Node):
             stage('home')
             self.move_home()
         except Exception as e:
+            # 振りや指の動きに失敗したときは、後片付けで指を開いたりアームを動かしたりしない
+            recover = not swing_started and (not (pendulum or sidearm) or motion_started)
             return self.finish_with_error(goal_handle, result, e, names, roll_retreat_z,
-                                          recover=not (pendulum or sidearm) or motion_started)
+                                          recover=recover)
 
         self.clear_balls(names)
         result.success = True

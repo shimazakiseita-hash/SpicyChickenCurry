@@ -10,7 +10,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import IfElseSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -18,6 +18,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     bringup = get_package_share_directory('boccia_bringup')
     use_sim_time = LaunchConfiguration('use_sim_time')
+    real = LaunchConfiguration('real')
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('use_look', default_value='false'),
@@ -45,13 +46,13 @@ def generate_launch_description():
                  'use_look': ParameterValue(LaunchConfiguration('use_look'), value_type=bool),
                  'strategy': LaunchConfiguration('strategy'),
                  'style_mode': LaunchConfiguration('style_mode'),
-                 # 机 (75 cm) から床のコート (0.6〜1.5 m) へ投げる (2026-12-07、throw_table.yaml の範囲)
-                 'throw_min_reach': 0.55, 'throw_max_reach': 1.40,
+                 'throw_table': IfElseSubstitution(
+                     real, 'throw_table_real.yaml', 'throw_table.yaml'),
                  'throw_roll': 0.45,      # 床に落ちてから止まるまでに転がる距離 [m] (Gazebo で 0.2〜0.7 m)
              }]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'manipulation.launch.py')),
-            launch_arguments={'use_sim_time': use_sim_time, 'real': LaunchConfiguration('real')}.items(),
+            launch_arguments={'use_sim_time': use_sim_time, 'real': real}.items(),
             condition=IfCondition(LaunchConfiguration('with_arm')),
         ),
     ])

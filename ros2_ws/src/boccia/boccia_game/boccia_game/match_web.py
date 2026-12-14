@@ -37,6 +37,7 @@ class MatchWeb(Node):
         sim_place = self.declare_parameter('sim_place', not use_look).value
         throw_roll = self.declare_parameter('throw_roll', 0.08).value
         port = self.declare_parameter('port', 8080).value
+        public = self.declare_parameter('public', False).value
         rosbridge_port = self.declare_parameter('rosbridge_port', 9090).value
         if not path:
             raise RuntimeError('court_config パラメータに court.yaml のパスを指定してください')
@@ -62,7 +63,8 @@ class MatchWeb(Node):
 
         web = Path(get_package_share_directory('boccia_game')) / 'web'
         handler = partial(MatchPageHandler, config=json.dumps(config).encode('utf-8'), directory=web)
-        self.server = ThreadingHTTPServer(('', port), handler)
+        address = '0.0.0.0' if public else '127.0.0.1'
+        self.server = ThreadingHTTPServer((address, port), handler)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.get_logger().info(f'試合の画面を開いてください: http://localhost:{self.server.server_port}/')
