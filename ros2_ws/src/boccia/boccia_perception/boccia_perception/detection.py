@@ -136,3 +136,32 @@ def ball_center(u: float, v: float, depth: float, radius: float,
     unit = ray / np.linalg.norm(ray)
     surface_distance = depth / unit[2]                       # 視線に沿った、表面までの距離
     return unit * (surface_distance + radius)
+
+
+def bump_height(depth: np.ndarray, u: float, v: float, radius_px: float, fx: float, fy: float, cx: float,
+                cy: float, rotation: np.ndarray, camera_position: np.ndarray, depth_scale: float = 0.001,
+                min_inner_px: int = 8, min_ring_px: int = 30):
+    """候補の中心付近の面が、そのまわりの面より何 m 高いか (base_link の z の差). 測れなければ None.
+
+    白い床のタイルや反射は平らなので差がほぼ 0、ボールは球なので盛り上がって見える (75 mm のボールで 3〜7 cm).
+    絶対の高さは、カメラの位置のずれで数 cm〜10 cm ずれるので、同じ画像の中の「まわりとの差」で見る.
+    """
+    h, w = depth.shape[:2]
+    v0, v1 = max(0, int(v - 2.3 * radius_px)), min(h, int(v + 2.3 * radius_px) + 1)
+    u0, u1 = max(0, int(u - 2.3 * radius_px)), min(w, int(u + 2.3 * radius_px) + 1)
+    if v1 <= v0 or u1 <= u0:
+        return None
+    vv, uu = np.mgrid[v0:v1, u0:u1]
+    d = depth[v0:v1, u0:u1].astype(float) * depth_scale
+    dist2 = (uu - u) ** 2 + (vv - v) ** 2
+    valid = d > 0.2
+    inner = valid & (dist2 <= (0.5 * radius_px) ** 2)
+    ring = valid & (dist2 >= (1.5 * radius_px) ** 2) & (dist2 <= (2.2 * radius_px) ** 2)
+    if inner.sum() < min_inner_px or ring.sum() < min_ring_px:
+        return None
+
+    def world_z(mask):
+        z = d[mask]
+        points = np.stack([(uu[mask] - cx) / fx * z, (vv[mask] - cy) / fy * z, z], axis=1)
+        return float(np.median((points @ np.asarray(rotation).T + np.asarray(camera_position))[:, 2]))
+    return world_z(inner) - world_z(ring)

@@ -6,7 +6,7 @@ ROS を起動せずに動く. カメラの位置は camera_extrinsics.yaml の�
 
 import numpy as np
 import pytest
-from boccia_perception.detection import (ball_center, ball_on_plane, expected_radius_px, find_blobs,
+from boccia_perception.detection import (bump_height, ball_center, ball_on_plane, expected_radius_px, find_blobs,
                                          surface_depth)
 from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL, Camera, RenderBall, render
 
@@ -108,3 +108,23 @@ def test_ball_on_plane_finds_center_from_tilted_camera():
 
 def test_ball_on_plane_looking_up_is_none():
     assert ball_on_plane(320, 240, 0.0, 610, 610, 320, 240, np.eye(3), np.zeros(3)) is None
+
+
+def test_bump_height_separates_ball_from_flat_floor():
+    """平らな床はほぼ 0、球は盛り上がって見える (カメラは真下を向いている)."""
+    fx = fy = 600.0
+    cx, cy = 320.0, 240.0
+    height, width = 480, 640
+    # カメラは床から 1.0 m の高さで真下を向く. base_link の z = -1.0 + 距離
+    rotation = np.array([[1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]])   # 光軸 (カメラの z) が base の -z
+    position = np.array([0.0, 0.0, 0.0])
+    floor = np.full((height, width), 1000, np.uint16)   # 1.0 m
+    flat = bump_height(floor, 320, 240, 25, fx, fy, cx, cy, rotation, position)
+    assert abs(flat) < 0.005
+    ball = floor.copy()
+    yy, xx = np.mgrid[0:height, 0:width]
+    ball[(xx - 320) ** 2 + (yy - 240) ** 2 <= 20 ** 2] = 940   # 6 cm 近い (盛り上がり)
+    assert bump_height(ball, 320, 240, 25, fx, fy, cx, cy, rotation, position) == pytest.approx(0.06, abs=0.005)
+    # 深度が取れない (すべて 0) ときは None
+    assert bump_height(np.zeros((height, width), np.uint16), 320, 240, 25, fx, fy, cx, cy,
+                                 rotation, position) is None

@@ -80,6 +80,9 @@ class BallDetectorNode(Node):
         # 置き場 (机の上) に置くのはロボットの色のボールだけ
         self.robot_type = Ball.TYPE_RED if court.get('team_color', 'red') == 'red' else Ball.TYPE_BLUE
         self.declare_parameter('use_regions', True)
+        # 白いジャックは、まわりの面より盛り上がっているものだけ採る (白い床のタイル・反射・継ぎ目を落とす). 0 で無効
+        self.declare_parameter('jack_min_bump', 0.03)
+        self.declare_parameter('debug', False)   # true にすると、候補を捨てた理由をログに出す (1 秒に 1 回)
         self.declare_parameter('court_region_margin', 0.15)    # 床: コートの外にこれだけ出たボールまで採る [m]
         self.declare_parameter('supply_region_margin', 0.08)   # 机の上: 置き場の外にこれだけ出たボールまで採る [m]
         self.radius = {'jack': ball['jack_diameter'] / 2, 'red': ball['diameter'] / 2,
@@ -131,8 +134,17 @@ class BallDetectorNode(Node):
         min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
         rotation, camera_position = transform_to_matrix(tf)
         max_size_error = self.get_parameter('max_size_error').value
+        reasons = []   # debug: 捨てた理由
+        min_bump = self.get_parameter('jack_min_bump').value
         for blob in blobs:
             radius = self.radius[blob.kind]
+            if blob.kind == 'jack' and min_bump > 0:
+                bump = detection.bump_height(depth, blob.u, blob.v, blob.radius_px, fx, fy, cx, cy,
+                                             rotation, camera_position, depth_scale)
+                if bump is None or bump < min_bump:
+                    reasons.append(f'jack ({blob.u:.0f},{blob.v:.0f}) r={blob.radius_px:.0f}px: 盛り上がりが足りない '
+                                   f'({"測れない" if bump is None else f"{bump * 100:.1f} cm"})')
+                    continue
             ball = Ball()
             ball.type = self.types[blob.kind]
             ball.confidence = blob.score
@@ -149,6 +161,8 @@ class BallDetectorNode(Node):
                     if best is None or error < best[0]:
                         best = (error, q)
                 if best is None or best[0] > max_size_error:
+                    reasons.append(f'{blob.kind} ({blob.u:.0f},{blob.v:.0f}) r={blob.radius_px:.0f}px: 大きさが合わない '
+                                   f'(ずれ {best[0]:.2f})' if best else f'{blob.kind}: 面と交わらない')
                     continue   # ボールの大きさではない (台の模様、ボールではない赤い物など)
                 p = best[1]
                 ball.position.x, ball.position.y, ball.position.z = map(float, p)
@@ -166,6 +180,7 @@ class BallDetectorNode(Node):
                     continue   # 台の上に無い (ロボットの部品や、持ち上げたボール)
                 ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
             if self.get_parameter('use_regions').value and not self.in_region(ball):
+                reasons.append(f'{blob.kind} ({ball.position.x:.2f},{ball.position.y:.2f},{ball.position.z:.2f}): 場所の外')
                 continue
             out.balls.append(ball)
         # ジャックは 1 個だけ. 白がいくつか見えたら、一番ボールらしいものだけを残す
@@ -173,6 +188,9 @@ class BallDetectorNode(Node):
         if len(jacks) > 1:
             best = max(jacks, key=lambda b: b.confidence)
             out.balls = [b for b in out.balls if b.type != Ball.TYPE_JACK or b is best]
+        if self.get_parameter('debug').value:
+            self.get_logger().info(f'候補 {len(blobs)} 個、採った {len(out.balls)} 個. 捨てた: {reasons[:8]}',
+                                   throttle_duration_sec=1.0)
         self.balls_pub.publish(out)
 
     def in_region(self, ball):
