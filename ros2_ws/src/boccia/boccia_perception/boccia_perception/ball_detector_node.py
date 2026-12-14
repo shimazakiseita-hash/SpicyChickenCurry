@@ -73,6 +73,15 @@ class BallDetectorNode(Node):
             court = yaml.safe_load(f)
         ball = court['ball']
         self.surface_z = court['court']['surface_z']
+        # ボールがありうる場所 (それ以外の検出は、壁・紙・反射・ロボットの部品などとして捨てる)
+        c, a = court['court'], court.get('supply_area')
+        self.court_rect = (c['origin']['x'], c['origin']['x'] + c['length'], c['origin']['y'], c['origin']['y'] + c['width'])
+        self.supply_rect = (a['x_min'], a['x_max'], a['y_min'], a['y_max']) if a else None
+        # 置き場 (机の上) に置くのはロボットの色のボールだけ
+        self.robot_type = Ball.TYPE_RED if court.get('team_color', 'red') == 'red' else Ball.TYPE_BLUE
+        self.declare_parameter('use_regions', True)
+        self.declare_parameter('court_region_margin', 0.15)    # 床: コートの外にこれだけ出たボールまで採る [m]
+        self.declare_parameter('supply_region_margin', 0.08)   # 机の上: 置き場の外にこれだけ出たボールまで採る [m]
         self.radius = {'jack': ball['jack_diameter'] / 2, 'red': ball['diameter'] / 2,
                        'blue': ball['diameter'] / 2}
         self.types = {'jack': Ball.TYPE_JACK, 'red': Ball.TYPE_RED, 'blue': Ball.TYPE_BLUE}
@@ -156,8 +165,27 @@ class BallDetectorNode(Node):
                 if abs(ball.position.z - (self.surface_z + radius)) > self.get_parameter('max_height_error').value:
                     continue   # 台の上に無い (ロボットの部品や、持ち上げたボール)
                 ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
+            if self.get_parameter('use_regions').value and not self.in_region(ball):
+                continue
             out.balls.append(ball)
+        # ジャックは 1 個だけ. 白がいくつか見えたら、一番ボールらしいものだけを残す
+        jacks = [b for b in out.balls if b.type == Ball.TYPE_JACK]
+        if len(jacks) > 1:
+            best = max(jacks, key=lambda b: b.confidence)
+            out.balls = [b for b in out.balls if b.type != Ball.TYPE_JACK or b is best]
         self.balls_pub.publish(out)
+
+    def in_region(self, ball):
+        """床のボールはコートのまわり、机の上はロボットの色のボールが置き場のまわりにあるときだけ True."""
+        position = ball.position
+        def inside(rect, margin):
+            return (rect is not None and rect[0] - margin <= position.x <= rect[1] + margin
+                    and rect[2] - margin <= position.y <= rect[3] + margin)
+        on_floor = position.z < self.surface_z / 2   # 床 (surface_z) と机 (0) の真ん中より低ければ床
+        if on_floor:
+            return inside(self.court_rect, self.get_parameter('court_region_margin').value)
+        return (ball.type == self.robot_type
+                and inside(self.supply_rect, self.get_parameter('supply_region_margin').value))
 
 
 def main():
