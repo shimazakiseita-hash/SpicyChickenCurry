@@ -1,0 +1,14 @@
+# 狙って投げるための表 (make_throw_table で作った. 手で書き換えない)
+#
+# 向き 0 で投げたときのボールの位置 (同じ条件で count 回投げた平均。position が final なら止まった位置、
+# landing なら最初に台に触れた位置)。
+#   forward: 前への距離 (base_link の x) [m]、side: 横のずれ (y、左がプラス) [m]
+#   spread: 平均からのずれの二乗平均 [m] (ばらつき)
+# ThrowBall で aim: true のとき、move_ball_server がこの表を補間して投げ方を決める (targeting.py)。
+# 実機・ボール・投げ方の設定 (move_ball.yaml) を変えたら、throw_sweep で測り直して作り直す。
+
+source: '暫定: 実機 2026-12-07 の上投げ、各条件 1 回 (1.5 と 2.0 rad/s)。0.6〜0.9 m だけ。実機で測り直すこと'
+position: final
+entries:
+- {style: overhand, release_tilt: 0.0, speed: 1.5, forward: 0.6, side: 0.0, spread: 0.0, count: 1}
+- {style: overhand, release_tilt: 0.0, speed: 2.0, forward: 0.9, side: 0.0, spread: 0.0, count: 1}

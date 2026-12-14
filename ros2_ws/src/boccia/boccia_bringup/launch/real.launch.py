@@ -13,15 +13,16 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
     bringup = get_package_share_directory('boccia_bringup')
     perception = get_package_share_directory('boccia_perception')
+    fake = PythonExpression(["'", LaunchConfiguration('fake_scene'), "' != ''"])
     return LaunchDescription([
         DeclareLaunchArgument('with_arm', default_value='true'),
         DeclareLaunchArgument('fixed_camera', default_value='false'),
@@ -30,7 +31,15 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'camera.launch.py')),
             condition=IfCondition(LaunchConfiguration('fixed_camera'))),
+        # fake_scene:=<シナリオの yaml> を渡すと、カメラの検出の代わりに、そのファイルのボール位置を /boccia/balls に流す
+        # (カメラを使わずに、投げる・試合の流れだけを確かめるとき. use_look:=false と一緒に使う)
+        DeclareLaunchArgument('fake_scene', default_value=''),
+        Node(package='boccia_sim', executable='fake_ball_publisher', output='screen',
+             parameters=[{'scenario': LaunchConfiguration('fake_scene'),
+                          'court_config': os.path.join(bringup, 'config', 'court.yaml')}],
+             condition=IfCondition(fake)),
         Node(package='boccia_perception', executable='ball_detector_node', name='ball_detector',
+             condition=UnlessCondition(fake),
              output='screen',
              parameters=[os.path.join(perception, 'config', 'ball_detector.yaml'),
                          {'court_config': os.path.join(bringup, 'config', 'court.yaml')}]),

@@ -1,0 +1,8 @@
+# 実機で、カメラを使わずに試合の流れだけを確かめるための固定の盤面 (2026-12-14)
+#   ros2 launch boccia_bringup real.launch.py use_look:=false fake_scene:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_real_flow.yaml
+# ロボットは、ここに書いた位置のボールをつかむ. 実物のボールも同じ位置に置くこと (投げるたびに、同じ位置に置き直す).
+# ジャックは、床のコートの手前寄り (実機の上投げが 2.0 rad/s で届く 0.9 m より近く). 実物も同じ位置に置く.
+frame_id: base_link
+balls:
+  - {type: jack, x: 0.75, y: 0.00, z: -0.7125}
+  - {type: red,  x: 0.00, y: 0.30, z: 0.0375}
