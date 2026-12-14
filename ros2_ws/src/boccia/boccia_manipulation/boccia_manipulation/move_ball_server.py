@@ -117,7 +117,8 @@ class MoveBallServer(Node):
             ('planning_frame', 'base_link'),
 
             ('approach_height', 0.13),
-            ('grasp_height', 0.08),
+            ('grasp_height', 0.08),  # 互換性のため残す（新しい把持高さ計算では使用しない）
+            ('gripper_base_height', 0.07),
             ('lift_height', 0.08),
 
             ('gripper_open', 0.9),
@@ -651,9 +652,9 @@ class MoveBallServer(Node):
         )
 
     def run_free(self, what):
-        self.set_court_keepout(True)
-
-        try:
+        #self.set_court_keepout(True)
+        self.run(self.arm, self.free_params, what, self.p['arm_group'])
+        """try:
             self.run(
                 self.arm,
                 self.free_params,
@@ -661,7 +662,7 @@ class MoveBallServer(Node):
                 self.p['arm_group'],
             )
         finally:
-            self.set_court_keepout(False)
+            self.set_court_keepout(False)"""
 
     def move_home(self):
         self.arm.set_start_state_to_current_state()
@@ -809,20 +810,24 @@ class MoveBallServer(Node):
 
         def value(mapping, joint):
             result = float(mapping[joint])
+
             if not np.isfinite(result):
                 raise MotionError(
                     f'{joint} の関節状態が有限値ではありません'
                 )
+
             return result
 
         return {
             'tilt': value(positions, TILT_JOINT),
             'elbow': value(positions, ELBOW_JOINT),
             'bend': value(positions, WRIST_BEND_JOINT),
+
             'tilt_speed': value(velocities, TILT_JOINT),
             'elbow_speed': value(velocities, ELBOW_JOINT),
             'bend_speed': value(velocities, WRIST_BEND_JOINT),
             'angle_speed': value(velocities, PAN_JOINT),
+
             'tilt_accele': value(accelerations, TILT_JOINT),
             'elbow_accele': value(accelerations, ELBOW_JOINT),
             'bend_accele': value(accelerations, WRIST_BEND_JOINT),
@@ -856,8 +861,15 @@ class MoveBallServer(Node):
 
         return names, diameter
 
+    def gripper_base_z(self, ball_z, diameter):
+        """床面（ボール底面）から指定高さにグリッパ根本を置く。"""
+        radius = float(diameter) / 2.0
+        return float(ball_z) - radius + self.p['gripper_base_height']
+
     def pick_up(self, stage, ball, diameter, pick_yaw):
         p = self.p
+
+        base_z = self.gripper_base_z(ball.z, diameter)
 
         stage('approach')
 
@@ -871,7 +883,7 @@ class MoveBallServer(Node):
         self.move_hand(
             ball.x,
             ball.y,
-            ball.z + p['approach_height'],
+            base_z + p['approach_height'],
             False,
             'ボールの上への移動',
         )
@@ -883,7 +895,7 @@ class MoveBallServer(Node):
         self.move_hand(
             ball.x,
             ball.y,
-            ball.z + p['grasp_height'],
+            base_z,
             True,
             'つかむ高さへの下降',
         )
@@ -901,7 +913,7 @@ class MoveBallServer(Node):
         self.move_hand(
             ball.x,
             ball.y,
-            ball.z + p['lift_height'] + p['grasp_height'],
+            base_z + p['lift_height'],
             True,
             '持ち上げ',
         )
@@ -913,7 +925,7 @@ class MoveBallServer(Node):
         error,
         names,
         preserve_held_ball=False,
-    ):
+       ):
         # 投球中に失敗した場合、まだボールを保持しているなら
         # グリッパーを開いてホームへ戻す自動復旧は行わない。
         # これにより、振り始め前の計画エラーでボールを落とすことを防ぐ。
@@ -1014,6 +1026,9 @@ class MoveBallServer(Node):
             obstacles,
         )
 
+        pick_base_z = self.gripper_base_z(ball.z, diameter)
+        place_base_z = self.gripper_base_z(place_z, diameter)
+
         result = MoveBall.Result()
 
         try:
@@ -1035,7 +1050,7 @@ class MoveBallServer(Node):
                 [
                     (
                         (ball.x, ball.y),
-                        ball.z + p['grasp_height'],
+                        pick_base_z,
                         f,
                     )
                     for f in fingers
@@ -1051,7 +1066,7 @@ class MoveBallServer(Node):
                 [
                     (
                         place_xy,
-                        place_z + p['grasp_height'],
+                        place_base_z,
                         f,
                     )
                     for f in fingers
@@ -1079,7 +1094,7 @@ class MoveBallServer(Node):
                     - push_dir * offset
                 )
 
-                z = place_z + p['push_height']
+                z = place_base_z + p['push_height']
 
                 for xy in (
                     behind,
@@ -1095,7 +1110,6 @@ class MoveBallServer(Node):
                         raise MotionError(
                             '押し出す道筋で手が他のボールなどに当たります'
                         )
-
             self.set_ball(MOVING_BALL, ball, diameter)
 
             self.pick_up(
@@ -1111,7 +1125,7 @@ class MoveBallServer(Node):
 
             self.move_hand(
                 *place_xy,
-                place_z + p['lift_height'] + p['grasp_height'],
+                place_base_z + p['lift_height'],
                 False,
                 '目標の上への移動',
             )
@@ -1120,7 +1134,7 @@ class MoveBallServer(Node):
 
             self.move_hand(
                 *place_xy,
-                place_z + p['release_clearance'] + p['grasp_height'],
+                place_base_z + p['release_clearance'],
                 True,
                 '置く高さへの下降',
             )
@@ -1141,7 +1155,7 @@ class MoveBallServer(Node):
 
             self.move_hand(
                 *place_xy,
-                place_z + p['approach_height'],
+                place_base_z + p['approach_height'],
                 True,
                 '真上への退避',
             )
@@ -1152,9 +1166,8 @@ class MoveBallServer(Node):
                 self.yaw = push_yaw
 
                 carry_z = (
-                    place_z
+                    place_base_z
                     + p['lift_height']
-                    + p['grasp_height']
                 )
 
                 self.move_hand(
@@ -1217,68 +1230,60 @@ class MoveBallServer(Node):
     # 投球計算・実行
     # ---------------------------------------------------------
 
+    
     def arm_joints(self, direction, tilt, elbow, bend):
         """plan_swing の角度をロボットの関節角に対応させる."""
-     angles = {
+        angles = {
             PAN_JOINT: direction,
             TILT_JOINT: tilt,
             ELBOW_JOINT: elbow,
             WRIST_BEND_JOINT: bend,
             WRIST_JOINT: WRIST_FIXED_ANGLE,
         }
-     self.get_logger().info('===== 現在の関節角度 =====')
 
-     for name, angle in zip(joint_names, start):
-       self.get_logger().info(
-        f'{name}: {angle:.6f} rad ({math.degrees(angle):.2f} deg)'
-     )
-     q = np.array(
+        q = np.array(
             [
                 angles.get(name, 0.0)
                 for name in self.arm_joint_names
             ],
             dtype=float,
-     )
+        )
 
-     return self.arm_joint_names, q
+        return self.arm_joint_names, q
 
     def ball_center(self, direction, tilt, elbow, bend):
-     """指定した関節角におけるボール中心位置を計算する."""
+        """指定した関節角におけるボール中心位置を計算する."""
+        # 指定した関節角度から関節ベクトルを作成
+        _, q = self.arm_joints(
+            direction,
+            tilt,
+            elbow,
+            bend,
+        )
 
-    # 投球位置のX・Yはロボットの関節角度から取得する.
-     _, q = self.arm_joints(
-        direction,
-        tilt,
-        elbow,
-        bend,
-     )
+        # 順運動学を計算
+        state = RobotState(self.moveit.get_robot_model())
+        state.set_joint_group_positions(
+            self.p['arm_group'],
+            q,
+        )
+        state.update()
 
-     state = RobotState(self.moveit.get_robot_model())
+        # グリッパ先端の位置を取得
+        tf = state.get_global_link_transform(self.p['ee_link'])
 
-     state.set_joint_group_positions(
-        self.p['arm_group'],
-        q,
-     )
-     state.update()
+        # ボール中心位置
+        ball_position = np.array([
+            tf[0, 3],
+            tf[1, 3],
+            self.court['court']['surface_z']
+            + self.court['ball']['diameter'] / 2,
+        ])
 
-     tf = state.get_global_link_transform(
-        self.p['ee_link']
-     )
-
-     # EEの位置をボールの投球位置として使用する.
-     ball_position = np.array([
-        tf[0, 3],
-        tf[1, 3],
-        self.court['court']['surface_z']
-        + self.court['ball']['diameter'] / 2,
-     ])
-
-     self.get_logger().info(
-        f'[DEBUG] fixed ball center={ball_position}'
-     )
-
-     return ball_position
-
+        self.get_logger().info(
+            f'[DEBUG] fixed ball center={ball_position}'
+        )
+        return ball_position
     def predict_throw(self, direction, release_point):
         """リリース時の位置と速度から着地点を予測する."""
         (
@@ -1313,7 +1318,7 @@ class MoveBallServer(Node):
             f'[DEBUG] release_point={release_point}'
         )
         self.get_logger().info(
-            f'[DEBUG] grasp_height={self.p["grasp_height"]}'
+            f'[DEBUG] gripper_base_height={self.p["gripper_base_height"]}'
         )
         self.get_logger().info(
             f'[DEBUG] surface_z={self.court["court"]["surface_z"]}'
@@ -1551,6 +1556,8 @@ class MoveBallServer(Node):
 
     def move_to_swing_start(self, direction, plan):
         """plan_swing の最初の姿勢へ MoveIt で移動する."""
+
+        # 振り始めの関節角度を取得
         first = plan.points[0]
 
         _, q_start = self.arm_joints(
@@ -1560,7 +1567,22 @@ class MoveBallServer(Node):
             first[3],
         )
 
-        state = RobotState(self.moveit.get_robot_model())
+        # 関節名を取得
+        robot_model = self.moveit.get_robot_model()
+        joint_group = robot_model.get_joint_model_group(
+            self.p['arm_group']
+        )
+        joint_names = joint_group.active_joint_model_names
+
+        # 関節角度を表示
+        for name, angle in zip(joint_names, q_start):
+            self.get_logger().info(
+                f'[DEBUG] joint={name}, '
+                f'angle={math.degrees(angle):.2f} deg'
+            )
+
+        # RobotStateを作成
+        state = RobotState(robot_model)
 
         state.set_joint_group_positions(
             self.p['arm_group'],
@@ -1568,10 +1590,27 @@ class MoveBallServer(Node):
         )
         state.update()
 
+        # 振り始めの関節角度を表示
+        self.get_logger().info(
+            f'[DEBUG] swing start joint angles={q_start}'
+        )
+
+        # エンドエフェクタの位置を取得
+        tf = state.get_global_link_transform(self.p['ee_link'])
+
+        self.get_logger().info(
+            f'[DEBUG] swing start EE position: '
+            f'x={tf[0, 3]:.4f}, '
+            f'y={tf[1, 3]:.4f}, '
+            f'z={tf[2, 3]:.4f}'
+        )
+
+        # MoveItで振り始めの姿勢へ移動
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(robot_state=state)
 
         self.run_free('投球の振り始めの姿勢への移動')
+
 
     def execute_throw(self, goal_handle):
         goal = goal_handle.request
@@ -1660,7 +1699,10 @@ class MoveBallServer(Node):
                 [
                     (
                         (ball.x, ball.y),
-                        ball.z + self.p['grasp_height'],
+                        self.gripper_base_z(
+                            ball.z,
+                            diameter,
+                        ),
                         finger,
                     )
                     for finger in fingers
