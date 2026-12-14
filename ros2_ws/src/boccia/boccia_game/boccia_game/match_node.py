@@ -408,13 +408,17 @@ class MatchNode(Node):
                            self.get_parameter('throw_max_reach').value))
         target = None
         fallback = ''
+        learned_style = None
         if self.strategy == 'learned':
             robot_xys = [(b.position.x, b.position.y) for b in balls if b.type == self.robot_type]
             human_xys = [(b.position.x, b.position.y) for b in balls if b.type == self.human_type]
             obs = build_observation(
                 jack_xy, robot_xys, human_xys, self.robot_left, self.match['human_left'],
                 self.match['first'] == ROBOT, court_rect=self.court_rect)
-            learned_target = tuple(map(float, action_to_target(act(self.strategy_policy, obs), jack_xy)))
+            action = act(self.strategy_policy, obs)
+            # 新しい方策は (投げ方, 狙い) を返す. 古い方策 (狙いだけ) なら、投げ方は規則で選ぶ
+            learned_style = action[0] if isinstance(action, tuple) and isinstance(action[0], str) else None
+            learned_target = tuple(map(float, action_to_target(action, jack_xy)))
             distance = math.hypot(*learned_target)
             # 届く範囲の端では、浮動小数点の丸めで少しずれることがある.
             if (inside_rect(*learned_target, self.court_rect)
@@ -452,7 +456,11 @@ class MatchNode(Node):
         point.header.frame_id = 'base_link'
         point.point.x, point.point.y = target
         self.target_pub.publish(point)
-        if mode == 'auto':
+        style_range = reach_by_style.get(learned_style) if learned and learned_style else None
+        if (learned and style_range is not None
+                and style_range[0] - 1e-9 <= math.hypot(*target) <= style_range[1] + 1e-9):
+            style, reason = learned_style, '学習した作戦が選んだ投げ方'
+        elif mode == 'auto':
             others = [(b.position.x, b.position.y) for b in balls if b is not ball and b is not jack]
             style, reason = choose_style(
                 target, jack_xy, others, reach_by_style, self.court_rect,
