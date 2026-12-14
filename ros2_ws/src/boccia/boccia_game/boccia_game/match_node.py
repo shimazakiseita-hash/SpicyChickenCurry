@@ -37,7 +37,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from boccia_game.match import HUMAN, ROBOT, closest_distance, match_result, next_thrower
-from boccia_game.selection import choose_game_target, find_jack, inside_rect, unplayed_balls
+from boccia_game.selection import choose_game_target, choose_game_target_always, find_jack, inside_rect, unplayed_balls
 from boccia_game.strategy_policy import act, action_to_target, build_observation, load_policy
 
 from boccia_game.style_selection import choose_style
@@ -449,6 +449,13 @@ class MatchNode(Node):
             target = min((p for p in candidates if p is not None),
                          key=lambda p: (round(math.dist(p, jack_xy), 12), math.hypot(*p)),
                          default=None)
+            if target is None:
+                # 混んでいて見つからなくても、本物のボッチャのように必ず投げる (条件を少しずつゆるめる)
+                x, y, note = choose_game_target_always(
+                    jack_xy, balls, self.get_parameter('jack_standoff').value,
+                    self.get_parameter('game_clearance').value, self.court_rect, ranges[-1],
+                    roll=self.get_parameter('throw_roll').value)
+                target, fallback = (x, y), fallback + note
         if target is None:
             if rotate_reason and self.match.get('rotate_skip', 0) < len(self.get_parameter('throw_styles').value) - 1:
                 # 発表用の順番で、この投げ方では狙える場所が無い → 次の投げ方にする

@@ -129,3 +129,17 @@ def test_game_target_does_not_roll_over_jack():
 def test_game_target_respects_reach_and_court():
     # ジャックがコートの奥の端: 奥側の点はコートの外、手前の点は届かない
     assert choose_game_target((0.53, 0.0), [], 0.07, 0.07, COURT, (0.2, 0.40), rings=(1.0,)) is None
+
+
+def test_choose_game_target_always_returns_a_target_when_crowded():
+    from boccia_game.selection import choose_game_target, choose_game_target_always
+    court = (0.6, 1.5, -0.5, 0.5)
+    jack = (1.0, 0.0)
+    # ジャックのまわりを球で囲む (どの方向も 8.5 cm 以内に球がある)
+    balls = [make_ball(Ball.TYPE_JACK, *jack)] + [
+        make_ball(Ball.TYPE_BLUE, 1.0 + 0.09 * math.cos(a), 0.09 * math.sin(a))
+        for a in [i * math.pi / 6 for i in range(12)]]
+    assert choose_game_target(jack, balls, 0.085, 0.085, court, (0.55, 1.4), roll=0.45) is None
+    x, y, note = choose_game_target_always(jack, balls, 0.085, 0.085, court, (0.55, 1.4), roll=0.45)
+    assert 0.55 <= math.hypot(x, y) <= 1.4
+    assert note   # どうゆるめたかの説明がある

@@ -143,3 +143,34 @@ def choose_game_target(jack: tuple[float, float], balls: list[Ball], standoff: f
                 continue
             return x, y
     return None
+
+
+# 狙いを必ず 1 つ決めるための、条件のゆるめ方 (順に試す). (説明, clearance の倍率, 道筋を見るか)
+FALLBACK_LEVELS = (
+    ('', 1.0, True),
+    ('混んでいるので、ほかの球との間を詰めて狙う。', 0.5, True),
+    ('混んでいるので、球に当たってもよいとして狙う。', 0.5, False),
+)
+
+
+def choose_game_target_always(jack, balls, standoff, clearance, court, reach, roll=0.0, court_margin=0.04):
+    """choose_game_target の条件を少しずつゆるめて、必ず狙いを 1 つ返す. (x, y, 説明)
+
+    本物のボッチャでは盤面が混んでいても必ず投げるので、見つからないときは
+    (1) ほかの球との間を半分にする (2) 落ちてから止まるまでの道筋を気にしない (当てて押してもよい)
+    (3) ジャックそのものを狙う (届く範囲・コートの中に収める) の順にゆるめる.
+    """
+    for note, scale, use_path in FALLBACK_LEVELS:
+        point = choose_game_target(jack, balls, standoff, clearance * scale, court, reach,
+                                   court_margin=court_margin, roll=roll if use_path else 0.0)
+        if point is not None:
+            return point[0], point[1], note
+    # (3) ジャックを狙う. 根元から見たジャックの向きの線の上で、届く範囲とコートの中に収める
+    jx, jy = jack
+    dist = max(math.hypot(jx, jy), 1e-6)
+    x0, x1, y0, y1 = court
+    for d in sorted({min(max(dist, reach[0]), reach[1]), reach[0], reach[1]}, key=lambda d: abs(d - dist)):
+        x, y = jx / dist * d, jy / dist * d
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return x, y, 'ほかに狙える場所が無いので、ジャックを狙う。'
+    return jx, jy, 'ほかに狙える場所が無いので、ジャックを狙う。'
