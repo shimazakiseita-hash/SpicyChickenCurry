@@ -30,9 +30,9 @@ STYLES = ('overhand', 'underhand')
 class TableEntry:
     """向き 0 で投げたときの結果 (同じ条件で何回か投げた平均. 位置は止まった位置か、最初に落ちた位置)."""
 
-    style: str            # 'overhand' (上投げ) / 'underhand' (下投げ)
-    release_tilt: float   # 離す角度 [rad]
-    speed: float          # 振る速さ [rad/s]
+    style: str            
+    release_position: float   # 離す位置 [m]
+    speed: float          # 手先速さ [m/s]
     forward: float        # 位置の x の平均 [m] (base_link)
     side: float           # 位置の y の平均 [m]
     spread: float         # 平均からのずれの二乗平均 [m] (ばらつき)
@@ -52,8 +52,8 @@ class TableEntry:
 @dataclass
 class Aim:
     style: str
-    release_tilt: float
-    speed: float
+    release_position: float # 離す位置 [m]
+    speed: float          # 手先速さ [m/s]
     direction: float      # 投げる向き [rad]
     spread: float         # 予想されるばらつき [m]
 
@@ -65,11 +65,11 @@ def load_table(path: str) -> list[TableEntry]:
 
 
 def curves(entries: list[TableEntry], styles=STYLES):
-    """投げ方・離す角度ごとに、速さの順に並べた表 [(style, release_tilt, [entry, ...]), ...]."""
-    key = lambda e: (e.style, e.release_tilt)  # noqa: E731
+    """投げ方・離す位置ごとに、速さの順に並べた表 [(style,  release_position, [entry, ...]), ...]."""
+    key = lambda e: (e.style, e.release_position)  # noqa: E731
     selected = sorted((e for e in entries if e.style in styles), key=key)
-    return [(style, tilt, sorted(group, key=lambda e: e.speed))
-            for (style, tilt), group in groupby(selected, key=key)]
+    return [(style, release_position, sorted(group, key=lambda e: e.speed))
+            for (style, release_position), group in groupby(selected, key=key)]
 
 
 def reach_range(entries: list[TableEntry], styles=STYLES):
@@ -86,7 +86,7 @@ def aim(entries: list[TableEntry], target_x: float, target_y: float, styles=STYL
     """
     distance = math.hypot(target_x, target_y)
     candidates = []
-    for style, tilt, curve in curves(entries, styles):
+    for style, release_position, curve in curves(entries, styles):
         for a, b in zip(curve, curve[1:]):
             lo, hi = sorted((a.reach, b.reach))
             if not lo <= distance <= hi or a.reach == b.reach:
@@ -94,7 +94,7 @@ def aim(entries: list[TableEntry], target_x: float, target_y: float, styles=STYL
             t = (distance - a.reach) / (b.reach - a.reach)
             lerp = lambda u, v: u + (v - u) * t  # noqa: E731
             offset = lerp(a.offset_angle, b.offset_angle)
-            candidates.append(Aim(style, tilt, lerp(a.speed, b.speed),
+            candidates.append(Aim(style, release_position, lerp(a.speed, b.speed),
                                   math.atan2(target_y, target_x) - offset, lerp(a.spread, b.spread)))
     if not candidates:
         return None
@@ -107,7 +107,7 @@ def make_entries(rows, position: str = 'final') -> list[TableEntry]:
     position: 'final' = 止まった位置 (final_x, final_y) / 'landing' = 最初に台に触れた位置.
 
     向き 0 以外で投げた記録は、その向きの分だけ回し戻して使う.
-    成功して落下位置が測れた回だけを使い、条件 (投げ方・離す角度・速さ) ごとに平均する.
+    成功して落下位置が測れた回だけを使い、条件 (投げ方・離す位置・速さ) ごとに平均する.
     """
     groups = {}
     for r in rows:
@@ -119,13 +119,13 @@ def make_entries(rows, position: str = 'final') -> list[TableEntry]:
         x, y = float(r[f'{position}_x']), float(r[f'{position}_y'])
         forward = x * math.cos(d) + y * math.sin(d)
         side = -x * math.sin(d) + y * math.cos(d)
-        key = (r['style'], round(float(r['release_tilt']), 4), round(float(r['speed']), 4))
+        key = (r['style'], round(float(r['release_position']), 4), round(float(r['speed']), 4))
         groups.setdefault(key, []).append((forward, side))
     entries = []
-    for (style, tilt, speed), points in sorted(groups.items()):
+    for (style, position, speed), points in sorted(groups.items()):
         n = len(points)
         f = sum(p[0] for p in points) / n
         s = sum(p[1] for p in points) / n
         spread = math.sqrt(sum((p[0] - f) ** 2 + (p[1] - s) ** 2 for p in points) / n)
-        entries.append(TableEntry(style, tilt, speed, round(f, 4), round(s, 4), round(spread, 4), n))
+        entries.append(TableEntry(style, position, speed, round(f, 4), round(s, 4), round(spread, 4), n))
     return entries

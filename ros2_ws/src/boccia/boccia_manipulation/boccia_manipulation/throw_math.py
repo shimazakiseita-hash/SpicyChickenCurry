@@ -123,7 +123,8 @@ def plan_swing(
     # ---------------------------------
     # 1. 逆運動学：リリース時の関節角度
     # ---------------------------------
-
+    target_x = (release_position+speed**2/(2*GRAVITY*0.038))* math.cos(target_angle)
+    target_y = (release_position+speed**2 /(2*GRAVITY*0.038))* math.sin(target_angle)
     cos_elbow = (
         release_position**2 - link1**2 - link2**2
     ) / (2.0 * link1 * link2)
@@ -132,11 +133,18 @@ def plan_swing(
         raise ValueError('release_positionがリンクの可動範囲外です')
 
     elbow = math.acos(cos_elbow)
-
     # 二等辺三角形の姿勢条件
-    tilt = np.pi / 2.0 - elbow / 2.0
+    tilt = -1*(np.pi / 2.0 - elbow / 2.0)
+    print(f"elbow= {elbow:.6f} rad ({np.degrees(elbow):.2f} deg)")
+    elbow*=-1
     bend = tilt
-
+    print("\n========== IK CALCULATION ==========")
+    print(f"release_position = {release_position:.6f} m")
+    print(f"cos_elbow        = {math.cos(elbow):.6f}")
+    print(f"elbow            = {elbow:.6f} rad ({np.degrees(elbow):.2f} deg)")
+    print(f"tilt             = {tilt:.6f} rad ({np.degrees(tilt):.2f} deg)")
+    print(f"bend             = {bend:.6f} rad ({np.degrees(bend):.2f} deg)")
+    print("====================================\n")
     # ---------------------------------
     # 2. 逆ヤコビアンによる関節角速度
     # ---------------------------------
@@ -197,16 +205,19 @@ def plan_swing(
     # 7. 投球フォームの角度を逆算
     # ---------------------------------
 
-   # 肘の最大角度 [rad]
-    elbow_max = -5*np.pi/6
+   # 肘の最小角度 [rad]
+    elbow_min = -5*np.pi/6
 
    # 加速開始位置の肘角度
-    start_elbow = elbow_max
-
+    start_elbow = elbow_min
    # そのときの肩角度と手首の曲げ角度
-    start_tilt = np.pi / 2.0 - start_elbow / 2.0
+    start_tilt = -(np.pi / 2.0 + start_elbow / 2.0)
     start_bend = start_tilt
-
+    print("\n========== START POSITION ==========")
+    print(f"start_elbow = {start_elbow:.6f} rad ({np.degrees(start_elbow):.2f} deg)")
+    print(f"start_ztilt  = {start_tilt:.6f} rad ({np.degrees(start_tilt):.2f} deg)")
+    print(f"start_bend  = {start_bend:.6f} rad ({np.degrees(start_bend):.2f} deg)")
+    print("====================================\n")
    # 加速開始時の肩から手先までの距離
     start_position = math.sqrt(
     link1**2 + link2**2
@@ -279,7 +290,6 @@ def plan_swing(
     ]
 
     release_time = t_acc + margin_before
-
     return SwingPlan(
         points=points,
         release_time=release_time,
@@ -314,8 +324,6 @@ def predict_landing(
     # 床に接触するまでの高さ
     height = p[2] - (surface_z + radius)
 
-    if height < 0.0:
-        raise ValueError('離す位置が台より低くなっています')
 
     # ボールが床に接触するまでの時間
     t = (

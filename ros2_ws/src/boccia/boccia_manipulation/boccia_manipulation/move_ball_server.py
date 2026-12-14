@@ -214,7 +214,7 @@ class MoveBallServer(Node):
             self.p['push_velocity_scaling']
         )
         self.push_params.max_acceleration_scaling_factor = (
-            self.p['push_velocity_scaling']
+            self.p['acceleration_scaling']
         )
 
         self.gripper_params = self.plan_params('ompl_rrtc')
@@ -469,18 +469,23 @@ class MoveBallServer(Node):
                     raise MotionError(
                         f'{what} の経路が他のボールなどに当たります'
                     )
-        
+
         success = self.moveit.execute(
-        result.trajectory,
-        controllers=[],
-       )
+            result.trajectory,
+            controllers=[],
+        )
 
         self.get_logger().info(
-       f'{what}: MoveIt execute result = {success!r}'
-       )
+            f'{what}: '
+            f'MoveIt execute result = {success!r}, '
+            f'type = {type(success)}, '
+            f'bool = {bool(success)}'
+        )
 
         if not success:
-         raise MotionError(f'{what} の実行に失敗しました')
+            raise MotionError(
+                f'{what} の実行に失敗しました: {success!r}'
+            )
 
     def move_hand(self, x, y, z, short, what, params=None):
         pose = self.ee_pose(x, y, z)
@@ -901,15 +906,35 @@ class MoveBallServer(Node):
             '持ち上げ',
         )
 
-    def finish_with_error(self, goal_handle, result, error, names):
+    def finish_with_error(
+        self,
+        goal_handle,
+        result,
+        error,
+        names,
+        preserve_held_ball=False,
+    ):
+        # 投球中に失敗した場合、まだボールを保持しているなら
+        # グリッパーを開いてホームへ戻す自動復旧は行わない。
+        # これにより、振り始め前の計画エラーでボールを落とすことを防ぐ。
         try:
-            self.clear_balls(names)
+            if preserve_held_ball and self.attached == MOVING_BALL:
+                for name in names:
+                    if name != MOVING_BALL:
+                        self.set_ball(name, None, 0.0, add=False)
+            else:
+                self.clear_balls(names)
         except Exception as e:
             self.get_logger().error(
                 f'衝突オブジェクトの後片付けに失敗しました: {e}'
             )
 
-        if self.p['recover_on_error']:
+        should_recover = (
+            self.p['recover_on_error']
+            and not (preserve_held_ball and self.attached == MOVING_BALL)
+        )
+
+        if should_recover:
             try:
                 self.set_gripper(
                     self.p['gripper_open'],
@@ -1194,63 +1219,68 @@ class MoveBallServer(Node):
 
     def arm_joints(self, direction, tilt, elbow, bend):
         """plan_swing の角度をロボットの関節角に対応させる."""
-
-        angles = {
+     angles = {
             PAN_JOINT: direction,
             TILT_JOINT: tilt,
             ELBOW_JOINT: elbow,
             WRIST_BEND_JOINT: bend,
             WRIST_JOINT: WRIST_FIXED_ANGLE,
         }
+     self.get_logger().info('===== 現在の関節角度 =====')
 
-        q = np.array(
+     for name, angle in zip(joint_names, start):
+       self.get_logger().info(
+        f'{name}: {angle:.6f} rad ({math.degrees(angle):.2f} deg)'
+     )
+     q = np.array(
             [
                 angles.get(name, 0.0)
                 for name in self.arm_joint_names
             ],
             dtype=float,
-        )
+     )
 
-        return self.arm_joint_names, q
+     return self.arm_joint_names, q
 
     def ball_center(self, direction, tilt, elbow, bend):
-        """指定した関節角におけるボール中心位置を計算する."""
+     """指定した関節角におけるボール中心位置を計算する."""
 
-        _, q = self.arm_joints(
-            direction,
-            tilt,
-            elbow,
-            bend,
-        )
+    # 投球位置のX・Yはロボットの関節角度から取得する.
+     _, q = self.arm_joints(
+        direction,
+        tilt,
+        elbow,
+        bend,
+     )
 
-        state = RobotState(self.moveit.get_robot_model())
+     state = RobotState(self.moveit.get_robot_model())
 
-        state.set_joint_group_positions(
-            self.p['arm_group'],
-            q,
-        )
-        state.update()
+     state.set_joint_group_positions(
+        self.p['arm_group'],
+        q,
+     )
+     state.update()
 
-        tf = state.get_global_link_transform(
-            self.p['ee_link']
-        )
+     tf = state.get_global_link_transform(
+        self.p['ee_link']
+     )
 
-        # グリッパー座標系の z 軸方向に grasp_height だけ進んだ位置を
-        # ボール中心とする.
-        offset = np.array([
-            0.0,
-            0.0,
-            self.p['grasp_height'],
-        ])
+     # EEの位置をボールの投球位置として使用する.
+     ball_position = np.array([
+        tf[0, 3],
+        tf[1, 3],
+        self.court['court']['surface_z']
+        + self.court['ball']['diameter'] / 2,
+     ])
 
-        return (
-            tf[:3, 3]
-            + tf[:3, :3] @ offset
-        )
+     self.get_logger().info(
+        f'[DEBUG] fixed ball center={ball_position}'
+     )
+
+     return ball_position
 
     def predict_throw(self, direction, release_point):
         """リリース時の位置と速度から着地点を予測する."""
-
         (
             _t,
             tilt,
@@ -1268,12 +1298,6 @@ class MoveBallServer(Node):
             bend,
         )
 
-        velocity = np.array([
-            tilt_vel,
-            elbow_vel,
-            bend_vel,
-        ])
-
         eps = 1e-5
 
         next_position = self.ball_center(
@@ -1283,9 +1307,17 @@ class MoveBallServer(Node):
             bend + bend_vel * eps,
         )
 
-        ball_velocity = (
-            next_position - position
-        ) / eps
+        ball_velocity = (next_position - position) / eps
+
+        self.get_logger().info(
+            f'[DEBUG] release_point={release_point}'
+        )
+        self.get_logger().info(
+            f'[DEBUG] grasp_height={self.p["grasp_height"]}'
+        )
+        self.get_logger().info(
+            f'[DEBUG] surface_z={self.court["court"]["surface_z"]}'
+        )
 
         return predict_landing(
             position,
@@ -1299,7 +1331,6 @@ class MoveBallServer(Node):
 
     def send_swing(self, direction, plan):
         """plan_swing の全 points を FollowJointTrajectory に渡す."""
-
         names = self.arm_joint_names
 
         traj = JointTrajectory()
@@ -1336,7 +1367,10 @@ class MoveBallServer(Node):
             v[names.index(WRIST_BEND_JOINT)] = bend_vel
 
             sec = int(t)
-            nanosec = int((t - sec) * 1e9)
+            nanosec = int(round((t - sec) * 1e9))
+            if nanosec >= 1_000_000_000:
+                sec += 1
+                nanosec -= 1_000_000_000
 
             traj_point = JointTrajectoryPoint()
             traj_point.positions = q.tolist()
@@ -1371,7 +1405,6 @@ class MoveBallServer(Node):
 
     def measured_release_position(self, after):
         """指が開いた時点の肘角度から実際のリリース距離を求める."""
-
         with self.joint_log_lock:
             log = list(self.joint_log)
 
@@ -1403,7 +1436,6 @@ class MoveBallServer(Node):
 
     def release_position_from_tilt(self, tilt):
         """投球テーブルの release_tilt [rad] を距離 [m] に変換する."""
-
         elbow = math.pi - 2.0 * tilt
 
         distance_squared = (
@@ -1416,7 +1448,6 @@ class MoveBallServer(Node):
 
     def choose_aim(self, goal, result):
         """投球テーブルから投球条件を決める."""
-
         path = self.p['throw_table'] or os.path.join(
             get_package_share_directory('boccia_manipulation'),
             'config',
@@ -1488,7 +1519,6 @@ class MoveBallServer(Node):
 
     def check_swing_joint_limits(self, direction, plan):
         """軌道中の全関節角が可動範囲内か確認する."""
-
         for index, point in enumerate(plan.points):
             _, tilt, elbow, bend = point[:4]
 
@@ -1521,7 +1551,6 @@ class MoveBallServer(Node):
 
     def move_to_swing_start(self, direction, plan):
         """plan_swing の最初の姿勢へ MoveIt で移動する."""
-
         first = plan.points[0]
 
         _, q_start = self.arm_joints(
@@ -1602,14 +1631,17 @@ class MoveBallServer(Node):
         try:
             stage('check')
 
-            if speed <= 0.0:
+            if not math.isfinite(float(speed)) or speed <= 0.0:
                 raise MotionError(
-                    'swing_speed は 0 より大きい値にしてください'
+                    'swing_speed は有限の0より大きい値にしてください'
                 )
 
-            if release_position <= 0.0:
+            if (
+                not math.isfinite(float(release_position))
+                or release_position <= 0.0
+            ):
                 raise MotionError(
-                    'release_position は 0 より大きい値にしてください'
+                    'release_position は有限の0より大きい値にしてください'
                 )
 
             self.set_ball(
@@ -1657,30 +1689,11 @@ class MoveBallServer(Node):
                 pick_yaw,
             )
 
-            # ボールを持ち上げた後の実際の姿勢・速度・加速度を
-            # 投球軌道の初期条件として取得する.
-            stage('swing_state')
-            initial = self.current_swing_state()
-
-            # plan_swing で肩・肘・手首の軌道を計算する.
             stage('plan_swing')
+
             plan = plan_swing(
-                bend=initial['bend'],
-                tilt=initial['tilt'],
-                elbow=initial['elbow'],
-                release_position=release_position,
-                target_x=float(goal.target.x if goal.aim else ball.x),
-                target_y=float(goal.target.y if goal.aim else ball.y),
-                target_angle=float(direction),
-                accele=float(self.p['swing_accel']),
-                tilt_speed=initial['tilt_speed'],
-                tilt_accele=initial['tilt_accele'],
-                elbow_accele=initial['elbow_accele'],
-                bend_accele=initial['bend_accele'],
+                release_position=float(release_position),
                 speed=float(speed),
-                elbow_speed=initial['elbow_speed'],
-                bend_speed=initial['bend_speed'],
-                angle_speed=initial['angle_speed'],
                 margin_before=0.1,
                 margin_after=0.15,
             )
@@ -1736,12 +1749,20 @@ class MoveBallServer(Node):
             )
             predicted = self.predict_throw(direction, release_point)
 
-            if len(predicted) < 2 or not np.all(
-                np.isfinite(np.asarray(predicted[:2], dtype=float))
+            if (
+                predicted is None
+                or len(predicted) < 2
+                or not np.all(
+                    np.isfinite(np.asarray(predicted[:2], dtype=float))
+                )
             ):
                 raise MotionError(
                     '投球の予測着地点が有限値ではありません'
                 )
+
+            self.get_logger().info(
+                f'予測着地点 predicted={predicted!r}'
+            )
 
             # plan_swing が計算した最初の姿勢へ移動.
             stage('windup')
@@ -1774,7 +1795,6 @@ class MoveBallServer(Node):
             arm_result_future = arm_handle.get_result_async()
 
             # 指を開くタイミング.
-            # release_lead はアクションの指定値 [s].
             open_lead = goal.release_lead
 
             if underhand:
@@ -1867,6 +1887,7 @@ class MoveBallServer(Node):
                 result,
                 e,
                 names,
+                preserve_held_ball=True,
             )
 
         self.clear_balls(names)

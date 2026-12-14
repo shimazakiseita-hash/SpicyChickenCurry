@@ -41,14 +41,14 @@ def main():
     used = [e for e in entries if e.count >= args.min_count]
     for e in entries:
         if e.count < args.min_count:
-            print(f'除いた (成功 {e.count} 回): {e.style} 離す角度 {e.release_tilt:+.2f} 速さ {e.speed:.2f}')
+            print(f'除いた (成功 {e.count} 回): {e.style} 離す位置 {e.release_position:+.2f} 速さ {e.speed:.2f}')
     data = {'source': args.note, 'position': args.position, 'entries': [vars(e) for e in used]}
     with open(args.out, 'w') as f:
         f.write(HEADER + '\n')
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False, default_flow_style=None, width=200)
     print(f'{args.out} に {len(used)} 条件を書き出しました')
     for e in used:
-        print(f'  {e.style:9s} 離す角度 {e.release_tilt:+.2f} 速さ {e.speed:.2f}: '
+        print(f'  {e.style:9s} 離す位置 {e.release_position:+.2f} 速さ {e.speed:.2f}: '
               f'距離 {e.reach:.3f} m 横 {e.side * 100:+.1f} cm ばらつき {e.spread * 100:.1f} cm ({e.count} 回)')
 if __name__ == '__main__':
     main()
