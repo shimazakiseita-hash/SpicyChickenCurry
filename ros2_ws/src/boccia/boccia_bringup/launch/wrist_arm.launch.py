@@ -1,9 +1,9 @@
-"""実機の CRANE-X7 と、手首の RealSense D415 を起動する.
+"""実機の CRANE-X7 と、手首の RealSense (D435) を起動する.
 
   ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
 
 crane_x7_examples の demo.launch.py を use_d435:=true で起動したときとほぼ同じだが、次が違う.
-  - demo.launch.py は D435 しか探さないので、手首の D415 を開けない. ここでは D415 を探す
+  - カメラの種類を camera:= で選べる (既定 d435。D415 に付け替えたら camera:=d415)
   - 画像を 640x480 にして、重い点群は作らない (ボールの検出に要らない)
 
 TF: base_link → camera_link は URDF (use_d435:=true の公式マウンタの位置) から、
@@ -40,7 +40,7 @@ def generate_launch_description():
         # URDF に手首のカメラを入れる (crane_x7_control と move_group がこの名前の引数を読む)
         DeclareLaunchArgument('use_d435', default_value='true'),
         # 手首に付けた RealSense の種類 (rs_launch.py の device_type). D435 を付けたときは camera:=d435
-        DeclareLaunchArgument('camera', default_value='d415'),
+        DeclareLaunchArgument('camera', default_value='d435'),
         DeclareLaunchArgument('rviz_config', default_value=rviz_config),
         move_group, control, realsense,
     ])

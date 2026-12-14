@@ -158,7 +158,7 @@ ros2 run rqt_image_view rqt_image_view /camera/color/image_raw
 アームを使わずに RealSense だけを試すときは `ros2 launch boccia_bringup camera.launch.py` と `ball_detector_node` (同じ yaml) を起動します。カメラの位置は固定カメラの設定値になるので、確かめられるのは数と色だけです。
 
 
-手首に付けた RealSense D415 は `wrist_arm.launch.py` でアームと一緒に起動します。その端末を動かしたまま、別の端末で次を実行します。
+手首に付けた RealSense D435 は `wrist_arm.launch.py` でアームと一緒に起動します (D415 に付け替えたら `camera:=d415`)。その端末を動かしたまま、別の端末で次を実行します。
 
 ```bash
 ros2 launch boccia_bringup real.launch.py

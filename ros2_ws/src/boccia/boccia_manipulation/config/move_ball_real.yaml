@@ -1,4 +1,4 @@
-# 実機 (CRANE-X7 + 手首の RealSense D415) で move_ball.yaml を上書きする値。
+# 実機 (CRANE-X7 + 手首の RealSense D435) で move_ball.yaml を上書きする値。
 # manipulation.launch.py real:=true のとき、move_ball.yaml のあとに読む (ここに書いた値だけが変わる)。
 # 2026-11-02 に実機で確かめて決めた値。理由は docs/real_robot.md も参照。
 

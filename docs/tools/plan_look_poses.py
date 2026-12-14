@@ -17,7 +17,7 @@ COURT = WORKSPACE / 'src/boccia/boccia_bringup/config/court.yaml'
 GRIPPER = 'crane_x7_gripper_base_link'
 CAMERA = 'camera_link'
 FINGERS = ('crane_x7_gripper_finger_a_link', 'crane_x7_gripper_finger_b_link')
-LIMITS = np.tan(np.deg2rad([65, 40]) / 2)
+LIMITS = np.tan(np.deg2rad([65, 40]) / 2)   # カラーの視野 [横, 縦] 度. D415 の値. 手首の D435 (69 × 42) は少し広いので、この計算は控えめ
 
 
 def rotation(axis, angle):

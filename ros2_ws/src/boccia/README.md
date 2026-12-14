@@ -69,7 +69,7 @@ ros2 launch boccia_bringup gazebo.launch.py strategy:=learned \
 ## ボールの位置を確かめる
 
 - Gazebo は既定で球の位置を `/boccia/balls` に出します。`gazebo.launch.py camera:=true` ではシミュレーションのカメラ画像から検出し、正解の位置は `/boccia/balls_truth` に出します。
-- 実機では手首の RealSense D415 で見に行きます。`/boccia/look` を呼ぶと検出結果を `/boccia/seen_balls` に出します。今の見る姿勢は [plan_look_poses.py](../../../docs/tools/plan_look_poses.py) で計算した候補で、実機では未確認です。[実機の手順](../../../docs/real_robot.md) に従って動作を確認します。
+- 実機では手首の RealSense D435 で見に行きます。`/boccia/look` を呼ぶと検出結果を `/boccia/seen_balls` に出します。今の見る姿勢は [plan_look_poses.py](../../../docs/tools/plan_look_poses.py) で計算した候補で、実機では未確認です。[実機の手順](../../../docs/real_robot.md) に従って動作を確認します。
 - アームなしで画像処理だけを試すには、次のコマンドで合成画像を使います。検出結果を直接流す場合は `dummy_l0.launch.py with_arm:=false` を使います。
 
 ```bash
