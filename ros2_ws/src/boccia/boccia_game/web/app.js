@@ -28,13 +28,15 @@ let target;
 let cursor;
 let view;
 let ros;
-let placeTopic;
+let placementTopics;
 let connected = false;
 let receivedState = false;
 let pending = false;
 let cancelService;
 let toastTimer;
 let demoTimer;
+let demoScene = [];
+const demoPlaced = [];
 let totals = { robot: 6, human: 6 };   // 試合の球数 (config.json の balls_per_team で上書き)
 
 function record(message) {
@@ -142,11 +144,18 @@ function render() {
   document.querySelectorAll("[data-service]").forEach(button => { button.disabled = !ready; });
   byId("stop").hidden = !["running", "paused"].includes(phase);
   byId("stop").disabled = !ready;
+  byId("scene-reset").disabled = !connected || pending;
 }
 
 function callService(name) {
   if (!connected || pending) return;
   if (demo) {
+    if (name === "scene_reset") {
+      demoPlaced.length = 0;
+      setBalls(demoScene);
+      result("追加したボールを消しました", true);
+      return;
+    }
     if (name === "look") {
       result("コートを見ました", true);
       return;
@@ -175,6 +184,7 @@ function callService(name) {
 }
 
 const confirm = byId("confirm");
+byId("scene-reset").addEventListener("click", () => callService("scene_reset"));
 byId("primary").addEventListener("click", () => callService(byId("primary").dataset.action));
 document.querySelectorAll("[data-service]").forEach(button => {
   button.addEventListener("click", () => callService(button.dataset.service));
@@ -217,9 +227,14 @@ function connect() {
     clearTimeout(retry);
     connected = true;
     notice.hidden = true;
-    placeTopic = config.sim_place ? new ROSLIB.Topic({
-      ros: client, name: "/boccia/sim_place_ball", messageType: "geometry_msgs/msg/PointStamped"
-    }) : null;
+    if (config.sim_place) {
+      placementTopics = Object.fromEntries(
+        Object.entries({ human: "sim_place_ball", robot: "sim_place_robot_ball", remove: "sim_remove_ball" })
+          .map(([action, name]) => [action, new ROSLIB.Topic({
+            ros: client, name: "/boccia/" + name, messageType: "geometry_msgs/msg/PointStamped"
+          })])
+      );
+    }
     render();
 
     // 同梱の roslibjs で QoS を指定するため、購読の依頼に QoS を直接入れる.
@@ -553,20 +568,36 @@ function draw(now) {
   requestAnimationFrame(draw);
 }
 
-function placeBall() {
+function editScene(action) {
   if (!cursor || !connected || !inside(cursor, config.court)) return;
   if (demo) {
-    setBalls([...balls, { type: humanType(), ...cursor }]);
+    if (action === "remove") {
+      let nearest = -1;
+      let limit = .06;
+      for (const [i, ball] of demoPlaced.entries()) {
+        const delta = distance(ball, cursor);
+        if (delta <= limit) {
+          nearest = i;
+          limit = delta;
+        }
+      }
+      if (nearest !== -1) demoPlaced.splice(nearest, 1);
+    } else {
+      demoPlaced.push({ type: action === "robot" ? 2 : humanType(), ...cursor });
+    }
+    setBalls([...demoScene, ...demoPlaced]);
   } else {
-    placeTopic.publish(new ROSLIB.Message({
+    placementTopics[action].publish(new ROSLIB.Message({
       header: { frame_id: "base_link" }, point: { ...cursor, z: 0 }
     }));
   }
-  record("人のボールを置きます");
+  record({ human: "人のボールを置きます", robot: "ロボットのボールを置きます",
+    remove: "近くの追加したボールを消します" }[action]);
 }
 
 function enablePlacement() {
   byId("place-help").hidden = false;
+  byId("scene-reset").hidden = false;
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", "コート。矢印キーで位置を選び、Enter キーで人のボールを置く");
   const pointAtPointer = event => {
@@ -584,7 +615,12 @@ function enablePlacement() {
   canvas.addEventListener("blur", () => { cursor = null; });
   canvas.addEventListener("click", event => {
     cursor = pointAtPointer(event);
-    placeBall();
+    editScene(event.shiftKey ? "robot" : "human");
+  });
+  canvas.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    cursor = pointAtPointer(event);
+    editScene("remove");
   });
   canvas.addEventListener("keydown", event => {
     const moves = { ArrowUp: [.01, 0], ArrowDown: [-.01, 0], ArrowLeft: [0, .01], ArrowRight: [0, -.01] };
@@ -596,7 +632,7 @@ function enablePlacement() {
     if (move) {
       cursor.x = Math.max(x0, Math.min(x1, cursor.x + move[0]));
       cursor.y = Math.max(y0, Math.min(y1, cursor.y + move[1]));
-    } else if (!event.repeat) placeBall();
+    } else if (!event.repeat) editScene(event.shiftKey ? "robot" : "human");
   });
 }
 
@@ -621,7 +657,7 @@ function showDemo(phase) {
     y: (y0 + y1) / 2
   }));
   if (phase === "running") {
-    setBalls([...sampleBalls, ...supplyBalls]);
+    demoScene = [...sampleBalls, ...supplyBalls];
     Object.assign(sample, {
       waiting_for: "throw", message: "ロボットがジャックの手前を狙っています",
       target: [.98, -.013], target_reason: "ジャックの手前なら、青いボールを避けて近づけます。",
@@ -635,10 +671,11 @@ function showDemo(phase) {
     demoTimer = setTimeout(() => showDemo("finished"), 5000);
   } else {
     const finalBalls = sampleBalls.map(ball => ball === sampleBalls[2] ? { ...ball, x: 1.01, y: .103 } : ball);
-    setBalls([...finalBalls, ...supplyBalls]);
+    demoScene = [...finalBalls, ...supplyBalls];
     Object.assign(sample, { turn: null, points: 2, message: "試合終了。ロボットが 2 点取りました" });
     demoTimer = setTimeout(() => showDemo("running"), 5000);
   }
+  setBalls([...demoScene, ...demoPlaced]);
   updateState(sample);
 }
 

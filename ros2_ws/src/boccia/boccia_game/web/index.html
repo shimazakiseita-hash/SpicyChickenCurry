@@ -30,7 +30,7 @@
     <div class="layout">
       <section class="court" aria-label="コート">
         <canvas id="court" aria-label="コートを上から見た図">コートを上から見た図</canvas>
-        <div id="place-help" class="court-note" hidden>クリックで人のボールを置けます (Gazebo)</div>
+        <div id="place-help" class="court-note" hidden>クリック: 人のボール / Shift+クリック: ロボットのボール / 右クリック: 消す</div>
         <div id="pause" class="pause" hidden></div>
       </section>
       <section class="panel" aria-label="試合の操作">
@@ -57,7 +57,10 @@
           <h2>出来事の記録</h2>
           <ol id="events" aria-label="出来事の記録" tabindex="0"></ol>
         </section>
-        <footer><button id="stop" hidden>試合を中断</button></footer>
+        <footer>
+          <button id="scene-reset" hidden>盤面をリセット</button>
+          <button id="stop" hidden>試合を中断</button>
+        </footer>
       </section>
     </div>
     <div class="connection" id="connection" role="status" hidden></div>
