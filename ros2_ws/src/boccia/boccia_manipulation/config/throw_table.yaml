@@ -7,7 +7,7 @@
 # ThrowBall で aim: true のとき、move_ball_server がこの表を補間して投げ方を決める (targeting.py)。
 # 実機・ボール・投げ方の設定 (move_ball.yaml) を変えたら、throw_sweep で測り直して作り直す。
 
-source: Gazebo 机 75 cm → 床、上投げ (2026-12-07)
+source: Gazebo 机 75 cm → 床、上投げ・下投げ (テイクバック)・サイドスロー (2026-12-07)
 position: final
 entries:
 - {style: overhand, release_tilt: -0.15, speed: 1.0, forward: 0.5901, side: -0.0386, spread: 0.0007, count: 2}
@@ -20,3 +20,11 @@ entries:
 - {style: overhand, release_tilt: 0.0, speed: 2.0, forward: 0.9256, side: -0.0394, spread: 0.0236, count: 2}
 - {style: overhand, release_tilt: 0.0, speed: 2.5, forward: 1.2529, side: -0.0329, spread: 0.0559, count: 2}
 - {style: overhand, release_tilt: 0.0, speed: 3.0, forward: 1.4119, side: -0.0203, spread: 0.1146, count: 2}
+- {style: pendulum, release_tilt: -1.25, speed: 2.0, forward: 0.6655, side: -0.0116, spread: 0.0149, count: 2}
+- {style: pendulum, release_tilt: -1.25, speed: 3.0, forward: 0.8162, side: -0.0267, spread: 0.0224, count: 2}
+- {style: pendulum, release_tilt: -1.25, speed: 3.5, forward: 0.8813, side: -0.0244, spread: 0.0097, count: 2}
+- {style: pendulum, release_tilt: -1.25, speed: 4.0, forward: 0.9528, side: -0.0337, spread: 0.017, count: 2}
+- {style: sidearm, release_tilt: 0.0, speed: 1.5, forward: 0.5817, side: -0.7177, spread: 0.175, count: 2}
+- {style: sidearm, release_tilt: 0.0, speed: 2.0, forward: 0.8336, side: -0.7117, spread: 0.1747, count: 2}
+- {style: sidearm, release_tilt: 0.0, speed: 2.5, forward: 1.0686, side: -0.7124, spread: 0.1802, count: 2}
+- {style: sidearm, release_tilt: 0.0, speed: 3.0, forward: 1.4253, side: -0.6452, spread: 0.0261, count: 2}
