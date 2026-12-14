@@ -22,12 +22,13 @@ class Seen:
 
 
 def merge_sightings(sightings: list[Seen], frames_per_pose: dict[int, int], same_radius: float,
-                    min_fraction: float) -> list[Seen]:
+                    min_fraction: float, report: list | None = None) -> list[Seen]:
     """検出結果を 1 個ずつのボールにまとめる.
 
     frames_per_pose: {見る姿勢の番号: その姿勢で処理した画像の枚数}
     same_radius:     これより近ければ同じボールとみなす [m]
     min_fraction:    そのボールを見つけた姿勢で、これ以上の割合の画像に写っていなければ捨てる
+    report:          リストを渡すと、まとめた候補ごとの (種類, x, y, 写った割合, 件数, 採ったか) を入れる (調整用)
     """
     groups: list[list[Seen]] = []
     for s in sightings:
@@ -43,6 +44,9 @@ def merge_sightings(sightings: list[Seen], frames_per_pose: dict[int, int], same
     for group in groups:
         best = max(sum(g.pose == pose for g in group) / max(frames, 1)
                    for pose, frames in frames_per_pose.items())
+        if report is not None:
+            report.append((group[0].kind, float(np.median([g.x for g in group])), float(np.median([g.y for g in group])),
+                           best, len(group), best >= min_fraction))
         if best < min_fraction:
             continue
         balls.append(Seen(group[0].kind, float(np.median([g.x for g in group])),

@@ -917,7 +917,12 @@ class MoveBallServer(Node):
         with self.look_lock:
             frames = dict(self.look_frames)
             self.look_frames = {}
-        balls = merge_sightings(sightings, frames, p['look_same_radius'], p['look_min_fraction'])
+        report = []
+        balls = merge_sightings(sightings, frames, p['look_same_radius'], p['look_min_fraction'], report)
+        # 調整用: まとめた候補ごとに、写った割合と採ったかを出す (割合が低くて落ちたものが分かる)
+        for kind, x, y, fraction, count, kept in sorted(report, key=lambda r: -r[3])[:12]:
+            self.get_logger().info(f'  候補 種類 {kind} ({x:.2f}, {y:.2f}) 写った割合 {fraction:.2f} 件数 {count} '
+                                   f'{"採用" if kept else "落とした"}')
         out = BallArray()
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = p['planning_frame']
