@@ -61,6 +61,8 @@ def main():
     parser.add_argument('--ball-x', type=float, default=None, help='ボールを置く位置 (省略すると court.yaml の supply)')
     parser.add_argument('--ball-y', type=float, default=None)
     parser.add_argument('--out', default='')
+    parser.add_argument('--look', action='store_true',
+                        help='座標を決めずに、1 球ごとに /boccia/look で見に行き、置き場 (supply_area) に見えた自分のボールのうち、根元に一番近いものをつかむ')
     parser.add_argument('--manual', action='store_true',
                         help='止まった位置をカメラで見に行かず、巻き尺で測って入力する (床のコートを見る姿勢がまだ無いとき)')
     args, ros_args = parser.parse_known_args()
@@ -93,7 +95,8 @@ def main():
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     throw = ActionClient(node, ThrowBall, '/boccia/throw_ball')
     look = node.create_client(Trigger, '/boccia/look')
-    if not throw.wait_for_server(timeout_sec=30.0) or (not args.manual and not look.wait_for_service(timeout_sec=30.0)):
+    if not throw.wait_for_server(timeout_sec=30.0) or (
+            (args.look or not args.manual) and not look.wait_for_service(timeout_sec=30.0)):
         raise SystemExit('/boccia/throw_ball と /boccia/look が見つかりません (real.launch.py を起動してください)')
 
     def spin_until(future, timeout):
@@ -111,8 +114,27 @@ def main():
         for n, ((speed, tilt, lead), repeat) in enumerate(itertools.product(conditions, range(args.repeats)), 1):
             motion = f'速さ {speed} m/s' if roll else f'速さ {speed} 離す角度 {tilt:+.2f}'
             motion += f' 早める {lead:.2f} s' if lead else ''
-            input(f'\n[{n}/{total}] {motion}: ボールを ({bx:.2f}, {by:.2f}) に置き、'
-                  'コートを空にして Enter (やめるときは Ctrl+C) ')
+            where = 'ボール置き場にボールを置き' if args.look else f'ボールを ({bx:.2f}, {by:.2f}) に置き'
+            input(f'\n[{n}/{total}] {motion}: {where}、コートを空にして Enter (やめるときは Ctrl+C) ')
+            if args.look:   # 見に行って、置き場の自分のボールを探す (座標を固定しない)
+                seen.pop('msg', None)
+                looked = spin_until(look.call_async(Trigger.Request()), 120.0)
+                t0 = time.monotonic()
+                while 'msg' not in seen and time.monotonic() - t0 < 3.0:
+                    rclpy.spin_once(node, timeout_sec=0.1)
+                a = court['supply_area']
+                mine = [b for b in seen['msg'].balls if b.type == team
+                        and a['x_min'] <= b.position.x <= a['x_max'] and a['y_min'] <= b.position.y <= a['y_max']
+                        ] if 'msg' in seen and looked and looked.success else []
+                if not mine:
+                    print('  置き場に自分のボールが見つかりません. 置き直して、もう一度 Enter')
+                    writer.writerow([speed, tilt, lead, repeat, False, math.nan, math.nan, math.nan, math.nan, math.nan,
+                                     math.nan, math.nan, args.style, 0.0, '置き場にボールが見つからない', 'not_found'])
+                    f.flush()
+                    continue
+                pick = min(mine, key=lambda b: math.hypot(b.position.x, b.position.y))
+                bx, by = pick.position.x, pick.position.y
+                print(f'  見えたボール ({bx:.3f}, {by:.3f}) をつかみます')
             goal = ThrowBall.Goal(style=STYLES[args.style], direction=direction, swing_speed=speed, release_tilt=tilt,
                                   release_lead=lead)
             goal.ball = Ball(type=team, diameter=2 * radius, confidence=1.0)
