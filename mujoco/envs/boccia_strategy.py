@@ -52,7 +52,7 @@ class ThrowModel:
     reach: tuple[float, float] | None = None  # 根元から止まる位置までの距離 [m]
     short_prob: float = 0.0
     short: float = 0.045
-    release_side: float = 0.0    # 投げる向きに対して左に離す距離 [m]
+    release_side: float = 0.0    # 根元から離す点までの距離 [m] (サイドスロー. 投げる向きの右横で離す)
 
 
 # docs/data/sim_desk_{overhand,pendulum,sidearm}_20261207.csv の成功した投球から計算.
@@ -252,7 +252,9 @@ class BocciaStrategyEnv(gym.Env):
         angle = np.arctan2(target[1], target[0])
         if model.release_side:
             # 離す点と投げる向きは直角. 狙いが接線の先に来る向きを求める.
-            angle -= np.arcsin(model.release_side / distance)
+            # ROS (targeting.sidearm_tangent、move_ball_server.sidearm_release) と同じく、根元の右横で離して左寄りに投げる
+            # (反時計回りに振るので、手は右横で前を向く)
+            angle += np.arcsin(model.release_side / distance)
         direction = np.array([np.cos(angle), np.sin(angle)])
         side = np.array([-direction[1], direction[0]])
         rng = self.robot_rng if team == RED else self.human_rng

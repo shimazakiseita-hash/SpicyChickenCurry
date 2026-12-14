@@ -173,7 +173,8 @@ def test_action_selects_style_and_clips_reach(selector, style):
     np.testing.assert_allclose(target, [np.clip(x + 0.15, low, high), 0], atol=1e-12)
 
 
-def test_sidearm_rolls_in_from_the_left(monkeypatch):
+def test_sidearm_rolls_in_from_the_right(monkeypatch):
+    # ROS と同じ向き: 根元の右横 (y < 0) で離し、左寄り (+y の向き) に転がる
     env = BocciaStrategyEnv(robot_first=True)
     env.reset(seed=42)
     monkeypatch.setattr(env, 'settle', lambda: None)
@@ -183,7 +184,7 @@ def test_sidearm_rolls_in_from_the_left(monkeypatch):
     env.throw(RED, target, replace(model, sigma=0, sigma_side=0))
     land = env.ball_pos(1)[:2]
     velocity = env.data.qvel[6:8]
-    assert land[1] > 0 and velocity[1] < 0
+    assert land[1] < 0 and velocity[1] > 0
     np.testing.assert_allclose(land + model.roll * velocity / np.linalg.norm(velocity), target)
 
 
@@ -239,3 +240,19 @@ def test_exported_policy_matches_training(monkeypatch, tmp_path):
         assert style == expected_style
         np.testing.assert_allclose(target, expected_target, atol=1e-5, rtol=0)
     norm.close()
+
+
+def test_sidearm_direction_matches_ros(monkeypatch):
+    """サイドスローの投げる向きが、ROS (targeting.sidearm_tangent) と同じになる."""
+    import math
+    targeting = pytest.importorskip('boccia_manipulation.targeting')
+    env = BocciaStrategyEnv(robot_first=True)
+    env.reset(seed=1)
+    monkeypatch.setattr(env, 'settle', lambda: None)
+    model = ROBOT_THROWS['sidearm']
+    for target in ([1.1, 0.0], [1.0, 0.2], [1.2, -0.25]):
+        env.reset(seed=1)
+        env.throw(RED, np.array(target), replace(model, sigma=0, sigma_side=0))
+        velocity = env.data.qvel[6:8]
+        ros_direction, _ = targeting.sidearm_tangent(target[0], target[1], model.release_side)
+        assert math.atan2(velocity[1], velocity[0]) == pytest.approx(ros_direction, abs=1e-6)
