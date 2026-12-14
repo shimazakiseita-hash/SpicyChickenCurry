@@ -57,6 +57,8 @@ class BallDetectorNode(Node):
         self.declare_parameter('min_depth', 0.2)
         self.declare_parameter('max_depth', 2.0)
         self.declare_parameter('max_height_error', 0.03)
+        # 床のコート (court.yaml の surface_z) のほかに、ボールが乗る面の高さ [m] (base_link). 机の上の置き場は 0
+        self.declare_parameter('extra_surfaces', [0.0])
         # plane: 視線と台の交点 / depth: 深度
         self.declare_parameter('position_method', 'plane')
         # plane のとき、画像の上の半径がボールの見えるはずの半径からこの割合より違えば捨てる
@@ -126,13 +128,20 @@ class BallDetectorNode(Node):
             ball.type = self.types[blob.kind]
             ball.confidence = blob.score
             if use_plane:
-                p = detection.ball_on_plane(blob.u, blob.v, self.surface_z + radius, fx, fy, cx, cy,
-                                            rotation, camera_position)
-                if p is None:
-                    continue
-                expected = detection.expected_radius_px(p, radius, fx, camera_position)
-                if abs(blob.radius_px / expected - 1.0) > max_size_error:
+                # ボールが乗る面の候補 (床のコートと、机の上の置き場). 画像の大きさが一番合う面を採る.
+                # 机の上のボールは近くに大きく、床のボールは遠くに小さく写るので、大きさで見分けられる
+                best = None
+                for surface in [self.surface_z] + list(self.get_parameter('extra_surfaces').value):
+                    q = detection.ball_on_plane(blob.u, blob.v, surface + radius, fx, fy, cx, cy,
+                                                rotation, camera_position)
+                    if q is None:
+                        continue
+                    error = abs(blob.radius_px / detection.expected_radius_px(q, radius, fx, camera_position) - 1.0)
+                    if best is None or error < best[0]:
+                        best = (error, q)
+                if best is None or best[0] > max_size_error:
                     continue   # ボールの大きさではない (台の模様、ボールではない赤い物など)
+                p = best[1]
                 ball.position.x, ball.position.y, ball.position.z = map(float, p)
                 ball.diameter = 2.0 * radius
             else:
