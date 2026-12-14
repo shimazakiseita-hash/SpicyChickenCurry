@@ -140,6 +140,24 @@ ros2 action send_goal /boccia/throw_ball boccia_interfaces/action/ThrowBall \
 
 ## 5. 手首のカメラで見に行く
 
+### アームを動かさずに、認識だけ試す
+
+見に行く前に、手首のカメラで色と位置が正しく出るかを確かめます。アームは起動したときの姿勢のまま動きません。
+
+```bash
+# ターミナル 1: アームと手首の RealSense
+ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
+# ターミナル 2: 検出だけ (with_arm:=false なら、投げる・見に行くサーバは起動しない)
+ros2 launch boccia_bringup real.launch.py with_arm:=false
+# ターミナル 3: 結果とカメラの画像
+ros2 topic echo /boccia/balls          # type 1 白、2 赤、3 青。位置は base_link [m]
+ros2 run rqt_image_view rqt_image_view /camera/color/image_raw
+```
+
+写っているボールの数と色、位置 (巻き尺で測った値と数 cm 以内か) を確かめます。色が合わないときは `boccia_perception/config/ball_detector.yaml` の色の範囲を照明に合わせます。
+アームを使わずに RealSense だけを試すときは `ros2 launch boccia_bringup camera.launch.py` と `ball_detector_node` (同じ yaml) を起動します。カメラの位置は固定カメラの設定値になるので、確かめられるのは数と色だけです。
+
+
 手首に付けた RealSense D415 は `wrist_arm.launch.py` でアームと一緒に起動します。その端末を動かしたまま、別の端末で次を実行します。
 
 ```bash
