@@ -13,70 +13,56 @@ MuJoCo で動作を学習し、Gazebo（シミュレーション）や実機で�
 
 公式の crane_x7_ros は Ubuntu 24.04 + Jazzy 向けです。Lyrical で動かすために入れた修正は [UPSTREAM.md](UPSTREAM.md) にまとめています。
 
-## セットアップ
+## ここから始める
 
-ROS 2 Lyrical と Gazebo が入っている前提です。
+作業時間は目安です。初回のビルドや学習にかかる時間は PC によって変わります。
+
+### 1. 環境構築（初回は数十分）
+
+ROS 2 Lyrical と Gazebo を入れ、このリポジトリを取得したら、ルートから実行します。
 
 ```bash
-git clone https://github.com/shimazakiseita-hash/SpicyChickenCurry.git
-cd SpicyChickenCurry/ros2_ws
-
 source /opt/ros/lyrical/setup.bash
 sudo rosdep init   # 初めて rosdep を使う場合のみ
 rosdep update
+cd ros2_ws
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
+source install/setup.bash
+ros2 pkg prefix boccia_bringup
 ```
 
-`CMake Deprecation Warning` と `tests_require` の警告は無視して大丈夫です。
-
-毎回 source するのが面倒なら、`~/.bashrc` に次を追加してください（パスは clone した場所に合わせる）。
+最後のコマンドで、このワークスペースの `boccia_bringup` のインストール先が表示されれば準備完了です。
+以下では各ターミナルをリポジトリのルートで開き、先にこの 2 行を実行します。
 
 ```bash
 source /opt/ros/lyrical/setup.bash
-source ~/SpicyChickenCurry/ros2_ws/install/setup.bash
+source ros2_ws/install/setup.bash
 ```
 
-## シミュレーションで動かす
+### 2. Gazebo で試合（起動から 1 エンドまで十数分）
 
 ```bash
-# ターミナル1: Gazebo + MoveIt + RViz
-ros2 launch crane_x7_gazebo crane_x7_with_table.launch.py
+# ターミナル 1
+ros2 launch boccia_bringup gazebo.launch.py \
+  scenario:="$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_showcase.yaml" \
+  style_mode:=rotate
 
-# ターミナル2: サンプル
-ros2 launch crane_x7_examples example.launch.py example:=pose_groupstate use_sim_time:=true
+# ターミナル 2
+ros2 launch boccia_bringup match_web.launch.py use_look:=false use_sim_time:=true
 ```
 
-`example:=` には `gripper_control` / `joint_values` / `cartesian_path` / `pick_and_place` なども指定できます。
+[試合画面](http://localhost:8080) を開きます。Gazebo には机の上のアームと床のコート、ブラウザにはコート・ボール・残り球数が表示されます。「試合を始める」を押し、人の番ではコートをクリックして青い球を置き、「人が投げた」を押します。ロボットと人が 6 球ずつ投げると勝敗と得点が出ます。
 
-## MuJoCo（学習用）
+`style_mode:=rotate` は上投げ → テイクバックの下投げ → サイドスローの順に試す発表用の設定です。その投げ方で投げられないときは次を試します。通常の配置を試すときは `scenario_match.yaml`（ジャックは根元から約 1.1 m）と `style_mode:=auto` を指定します。操作は [試合のルール](docs/match_rules.md)、設定と投球距離は [ボッチャの README](ros2_ws/src/boccia/README.md) にあります。
 
-MuJoCo で学習し、Gazebo で見せる構成にしています。セットアップと使い方は [mujoco/README.md](mujoco/README.md) を参照してください。
+### 3. 実機で動かす（初回の動作確認は数十分、投球の測定は別）
 
-```bash
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m mujoco.viewer --mjcf=mujoco/models/crane_x7/scene.xml
-```
+[実機の手順](docs/real_robot.md) を上から進めます。RViz に実物と同じ姿勢が出て、手首のカメラで見に行くと認識したボールの位置が表示されます。実機の狙いの表を測って作ると、ブラウザの試合画面から狙って投げられます。
 
-MuJoCo で学習した到達タスクの方策を Gazebo で動かすデモ（Gazebo を起動した状態で）:
+### 4. MuJoCo で作戦を学ぶ（準備は数分、学習は設定と PC による）
 
-```bash
-ros2 launch crane_x7_rl reach_demo.launch.py policy_path:=$PWD/mujoco/policies/reach_v1.npz
-```
-
-## ミニボッチャ（開発中）
-
-CRANE-X7 にミニボッチャをプレイさせるプロジェクトです。段階 1 では「固定カメラでボールを見つけ、アームでつかんで目標位置に置く・押し出す」までを作ります。
-パッケージ構成、ノードの役割、実機が無くても試せるダミーデータの使い方は [ros2_ws/src/boccia/README.md](ros2_ws/src/boccia/README.md) を参照してください。
-
-```bash
-# ダミーデータ (L0) で動かす: ロボット側を仮想モーターで起動してから
-ros2 launch crane_x7_examples demo.launch.py use_mock_components:=true
-ros2 launch boccia_bringup dummy_l0.launch.py
-```
-
-実機で動かす手順（安全の注意、準備、最初に確かめること）は [docs/real_robot.md](docs/real_robot.md) にあります。
+[MuJoCo の手順](mujoco/README.md) に沿って、床のコートで投げ方と狙う位置を学習します。学習が進むと端末に進み具合が出て、終了後に評価コマンドで相手ごとの得点と勝率を確認できます。新しい配置での学習結果は後で追記します。
 
 ## トラブルシューティング
 

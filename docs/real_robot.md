@@ -2,7 +2,7 @@
 
 CRANE-X7 の実機でミニボッチャを動かすための手順です。上から順に進めてください。
 
-> **実機での確認状況（2026-11-02）:** 4 章の段階 1〜3（握る、つかんで運んで置く、上投げ 0.5〜1.5 rad/s）までは実機で確かめました。5 章より後は、まだ実機で試していません。
+2026-11-02 に旧配置で把持・運搬・上投げと手首カメラでの検出を確認し、2026-12-07 に机から床への 3 種類の投球を測りました。測定値は [CSV の記録](data/README.md) にあります。今の配置に合わせて計算した見る姿勢は実機で未確認です。実機の狙いの表 `throw_table_real.yaml` はまだありません。
 
 ## 動かす前に必ず読む（安全）
 
@@ -37,13 +37,7 @@ sudo udevadm control --reload-rules
 cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer   # 1 と出れば OK
 ```
 
-**ビルド:** リポジトリの [README.md](../README.md) のセットアップが済んでいる前提です。
-
-```bash
-cd ros2_ws
-colcon build --symlink-install
-source install/setup.bash
-```
+**ROS の準備**は [ルートの README](../README.md#ここから始める) に従います。以下のコマンドはリポジトリのルートで、ROS とワークスペースを source した端末から実行します。
 
 VS Code（snap 版）のターミナルからだと RViz が起動しないことがあります。普通のターミナルを使ってください。
 
@@ -61,13 +55,9 @@ acceleration_scaling: 0.1   # もとは 0.3
 swing_accel: 2.0            # もとは 5.0
 ```
 
-### 台の高さを確かめる
+### 机と床の配置を合わせる
 
-`court.yaml` の `surface_z` は、`base_link`（ロボットの底面）から見た台の面の高さです。
-
-- ロボットとボールが同じ面の上にあれば `0.0` のままです。
-- ロボットを板などの上に載せているなら、段差の分を測って書きます（ボールの面が低ければマイナス）。
-- ここが数 mm ずれると、指が台に当たったり、ボールを浅くつかんだりします。
+アームは高さ 75 cm の机に固定し、根元を机の前の端から 10 cm 内側に置きます。床のコートは根元基準で x 0.60〜1.50 m、y −0.50〜+0.50 m です。`court.yaml` の `surface_z: -0.75` は根元から床までの高さです。ジャックは根元から前へ約 1.1 m に置き、ロボットの球は机の左後ろの `supply_area` に 3 個ずつ 2 列で並べます。机の端と床の高さ、置き場の位置が設定に合うことを測って確かめます。
 
 ### ボールの大きさ
 
@@ -78,7 +68,7 @@ swing_accel: 2.0            # もとは 5.0
 電源を入れ、**非常停止ボタンを解除**してから起動します。押されたままだとモーターに電力が届きません。
 
 ```bash
-ros2 launch crane_x7_examples demo.launch.py port_name:=/dev/ttyUSB0
+ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
 ```
 
 RViz が開き、モデルの姿勢が実物と同じなら成功です。起動するとアームは今の姿勢に力を入れるので、アームが倒れない姿勢にしてから起動してください。
@@ -91,7 +81,7 @@ MoveBall などを始める前に、RViz でアームを home に戻します: *
 
 ## 4. 75 mm のボールを持てるか確かめる（一番大事）
 
-このグリッパーの指は長さ 60 mm しかなく、直径 75 mm のボールの中心より少し上を挟むことになります。210 g を摩擦で支える形なので、**実機で持てるかは分かっていません**。次の 3 段階で確かめてください。どこかで落とすなら、先へ進まずに握り方を見直します（指先に滑り止めを貼る、指先の部品を作る、など）。
+このグリッパーの指は長さ 60 mm しかなく、直径 75 mm のボールの中心より少し上を挟むことになります。210 g を摩擦で支える形なので、使うボールで握り方を確認します。次の 3 段階で確かめてください。どこかで落とすなら、先へ進まずに握り方を見直します（指先に滑り止めを貼る、指先の部品を作る、など）。
 
 ### 段階 1: 手で持たせて、指の止まる角度を測る
 
@@ -103,7 +93,7 @@ ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/acti
   "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.9]}}"
 # 閉じる (ボールで止まる。「失敗」と出ても、指が止まっていればよい)
 ros2 action send_goal /crane_x7_gripper_controller/gripper_cmd control_msgs/action/ParallelGripperCommand \
-  "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.54]}}"
+  "{command: {name: [crane_x7_gripper_finger_a_joint], position: [0.47]}}"
 # 指の角度を見る (name の crane_x7_gripper_finger_a_joint と同じ順番の position)
 ros2 topic echo --once /joint_states
 ```
@@ -126,7 +116,7 @@ ros2 topic echo --once /joint_states
 
 ```bash
 # アーム動作のサーバ (カメラは使わない)
-ros2 launch boccia_bringup manipulation.launch.py
+ros2 launch boccia_bringup manipulation.launch.py real:=true
 
 # 赤ボール (0.25, 0.0) を (0.35, 0.05) に置く
 ros2 action send_goal /boccia/move_ball boccia_interfaces/action/MoveBall \
@@ -137,92 +127,76 @@ ros2 action send_goal /boccia/move_ball boccia_interfaces/action/MoveBall \
 
 ### 段階 3: 遅い速度で投げる
 
-指定した速さで投げます（`aim` は使わない）。`swing_speed` を **0.5 から始めて**、落とさないことを確かめながら 1.0、1.5 と上げます。
+机の左後ろの測定位置（`court.yaml` の `supply`）に球を置き、指定した速さで上投げします。`swing_speed` を **0.5 から始めて**、落とさないことを確かめながら 1.0、1.5 と上げます。
 
 ```bash
 ros2 action send_goal /boccia/throw_ball boccia_interfaces/action/ThrowBall \
-  "{ball: {type: 2, position: {x: 0.10, y: -0.30, z: 0.0375}, diameter: 0.075}, style: 0, direction: 0.0, swing_speed: 0.5, release_tilt: 0.0}" --feedback
+  "{ball: {type: 2, position: {x: -0.10, y: 0.35, z: 0.0375}, diameter: 0.075}, style: 0, direction: 0.0, swing_speed: 0.5, release_tilt: 0.0}" --feedback
 ```
 
 確かめること: 振りかぶるときや振っている途中でボールが抜けないか（腕が上を向くので、一番落としやすい）。指を開いたところで手から離れるか。落ちる位置が毎回同じか。
 
-Gazebo では、同じ条件でも 3 回に 1 回くらい 4〜5 cm 手前に落ちました。実機でも起きるかを見てください。
+旧配置の結果は [過去の測定と学習結果](results.md) にあります。次の手順に進む前に、このアーム動作のサーバを終了します。
 
-**下投げは肘の負荷が大きいです。** 0.8 rad/s を何回か投げたあと、肘のモーターが過負荷エラーで止まりました（温度は 44°C）。これ以上強く振らないでください。遠くへは、肘をほとんど動かさない上投げを使います（2.0 rad/s で 50 cm 届き、過負荷は出ていません）。
+## 5. 手首のカメラで見に行く
 
-肘（`throw_elbow`）は −0.1 rad にしています。0（まっすぐ）だと可動範囲の上限ちょうどで、1.0 rad/s で肘が勢いで反って上限を超え、コントローラが止まりました。
-
-## 5. カメラ（手首の RealSense D415）
-
-**実機のカメラは手首に付いた D415 です**（コートの上に固定する前提で作った部分もありますが、本番は手首）。2026-11-02 に、見に行く → 見つける → つかんで運ぶ、まで実機で確かめました。
+手首に付けた RealSense D415 は `wrist_arm.launch.py` でアームと一緒に起動します。その端末を動かしたまま、別の端末で次を実行します。
 
 ```bash
-# アーム + 手首の D415 (demo.launch.py の代わり. demo.launch.py の use_d435:=true は D435 しか探さないので D415 が開けない)
-ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
-# 検出・得点・試合進行・アーム動作 (use_look:=true で、試合中は 1 球ごとに見に行く)
 ros2 launch boccia_bringup real.launch.py
-# アームが見る姿勢 (move_ball.yaml の look_joints) を回ってボールを探し、/boccia/seen_balls に出す
-ros2 service call /boccia/look std_srvs/srv/Trigger
-ros2 topic echo --once /boccia/seen_balls
 ```
 
-- 手首のカメラは近すぎて深度が測れないことが多いので、ボールの位置は「視線と台の高さの交点」で求める（`ball_detector.yaml` の `position_method: plane`）。
-- 手を真下に向けると高さ 32 cm までしか届かず狭いので、手を斜めにして見下ろす。肩をプラスにすると肘が後ろへ下がり、**肩 +1.0 では肘が根元の後ろの固定ネジに当たった**。今の見る姿勢は肩 +0.5。
-- 見た位置のずれは `look_bias_x`（今は +0.01）。つかんだときに指の中でボールが前後にずれる量から決める。
-- 実機は手が指令より 3 cm ほど低くなる（重力）。そのため `approach_height` を 0.19 にしている。
-- 色の範囲は実物の照明で合わせた（白いボール S 12 / V 194、台 S 28 / V 136）。
+別の端末で検出結果を待ち受け、さらに別の端末から見に行くよう依頼します。
 
-以下はカメラをコートの上に固定する場合の手順です（`real.launch.py fixed_camera:=true use_look:=false`）。
+```bash
+ros2 topic echo --once /boccia/seen_balls --qos-durability transient_local
 
-## 5'. カメラをコートの上に固定する場合
+# さらに別のターミナル
+ros2 service call /boccia/look std_srvs/srv/Trigger
+```
 
-1. RealSense をコートの上に固定し、[ボッチャの README](../ros2_ws/src/boccia/README.md) の「カメラの位置合わせ」のとおりに `camera_extrinsics.yaml` を求めます。
-2. 全体を起動します（RealSense・ボール検出・得点・試合進行・アーム動作）。段階 2 のアーム動作のサーバは止めてから起動してください。
-
-   ```bash
-   ros2 launch boccia_bringup real.launch.py
-   ros2 topic echo /boccia/balls
-   ```
-
-3. ボールを測った位置に置き、`/boccia/balls` の位置と比べます。
-4. ボールが見つからないときは、`ball_detector.yaml` の色の範囲（HSV）を実物の照明に合わせます。ジャック（白）は、明るい台や反射と間違えやすいです。
+[plan_look_poses.py](tools/plan_look_poses.py) で、床のコートと机の左後ろの置き場を見渡す姿勢を計算して `move_ball.yaml` の `look_joints` に入れています。**この姿勢は実機で未確認です。** 最初はボールを持たせずに、アームの動く範囲を確認しながら試します。検出結果が出たら、測った球の位置と見比べます。`ball_detector.yaml` の色の範囲は、実物の照明に合わせます。
 
 ## 6. 狙って投げるための表を作る
 
-`throw_table.yaml` は Gazebo で測った値です。実機では飛び方が違うので、作り直します。
-
-**`throw_sweep` と `aim_test` は Gazebo 専用で、実機では動きません**（Gazebo からボールを置き直し、位置を読むため）。実機では `real_throw_sweep` を使います（**まだ実機で試していません**）。
+`real_throw_sweep` で上投げ（`overhand`）、テイクバックの下投げ（`pendulum`）、サイドスロー（`sidearm`）を測ります。下は上投げを遅い速度で測る例です。毎回、コートを空にし、置き場に球を戻してから端末の案内に従います。
 
 ```bash
-# 記録は消えないように、リポジトリの中に保存する
-ros2 run boccia_manipulation real_throw_sweep --speeds 1.0 1.5 2.0 --release-tilts 0.0 -0.15 --repeats 2 \
-  --out ~/dev/SpicyChickenCurry/docs/data/real_throw_$(date +%Y%m%d).csv
+ros2 run boccia_manipulation real_throw_sweep --style overhand --speeds 0.5 \
+  --manual --out "docs/data/real_overhand_$(date +%Y%m%d).csv"
 ```
 
-1 回ごとに次をくり返します。
+| オプション | 使い方 |
+|---|---|
+| `--manual` | 球が止まってから、根元から見た床上の x（前）・y（左）を m で測って入力する。省略すると投球後にカメラで見に行く |
+| `--look` | 投球前に置き場を見に行き、見えた自分の球のうち根元に一番近い球をつかむ。省略すると `court.yaml` の `supply` または `--ball-x`・`--ball-y` を使う |
+| `--leads` | 指を開く指令を何秒早めるかを指定する。複数の値を比べられる |
 
-1. ボールを置き場 (0.10, −0.30) に置き、コートを空にして Enter
-2. ロボットが投げる（向き 0、`aim` は使わない）
-3. 止まるのを待って `/boccia/look` で見に行き、コートの中の自分のボールの位置を記録する（コートの中に 1 個だけのはず）
-4. ボールを拾う
+`--manual` と `--look` は一緒に使えます。成功した回は停止位置 `final_x`・`final_y` が記録され、失敗した回も `status` とともに CSV に残ります。
 
-記録は `throw_sweep` と同じ列に `status`（`ok` / `timeout` / `throw_failed` / `not_found` / `ambiguous`）を足した CSV で、失敗した回も 1 行残ります。最初に落ちた位置は測れないので `landing_x/y` は `nan` で、表は止まった位置（`final_x/y`）の `ok` の回だけから作ります。`move_ball_real.yaml` の `throw_table` は初めから `throw_table_real.yaml` になっていて、**このファイルが無い間は、実機の aim（狙って投げる）は断られます**（Gazebo の表で投げて外さないため）。
+実機の各投げ方の CSV をそろえたら、次のように停止位置の表を作ります。例では 2026-12-07 の CSV を指定しています。この記録は条件ごとの成功が 1 回なので、`--min-count 1` で暫定の表を作ります。試合に使う表は同じ条件を繰り返し測り、入力ファイル名を置き換えて、既定の成功 2 回以上で作ります。
 
 ```bash
-ros2 run boccia_manipulation make_throw_table ~/dev/SpicyChickenCurry/docs/data/real_throw_<日付>.csv \
-  --out src/boccia/boccia_manipulation/config/throw_table_real.yaml --note "実機 (日付)"
+ros2 run boccia_manipulation make_throw_table \
+  docs/data/real_desk_overhand_20261207.csv \
+  docs/data/real_desk_pendulum_20261207.csv \
+  docs/data/real_desk_sidearm_20261207.csv \
+  --min-count 1 --out ros2_ws/src/boccia/boccia_manipulation/config/throw_table_real.yaml \
+  --note "実機・机から床（2026-12-07）"
 ```
 
-`boccia_game` の `throw_min_reach`・`throw_max_reach` も、表の範囲に合わせます（`match_node` と `game_manager` のパラメータ）。
+[move_ball_real.yaml](../ros2_ws/src/boccia/boccia_manipulation/config/move_ball_real.yaml) に実機の値と表のファイル名があります。表を `boccia_manipulation` のインストール先の `share/boccia_manipulation/config/` に反映し、アーム動作のサーバを起動し直します。実機の狙い投げは表が無ければ断られます。
 
 ## 7. 1 試合を行う
 
-ボールを置き場（`court.yaml` の `supply_area`）に、**x 方向に 10 cm 間隔で**並べます。指は y 方向に開くので、y 方向に並べると隣のボールに当たり、つかむ向きが変わって狙いがずれます。
+実機用の表が使えることを確認してから、試合の画面を起動します。
 
 ```bash
-ros2 service call /boccia/play_game std_srvs/srv/Trigger   # 始める
-ros2 service call /boccia/stop_game std_srvs/srv/Trigger   # 止める (投げている 1 球は最後まで投げる)
+ros2 param set /match throw_table throw_table_real.yaml
+ros2 launch boccia_bringup match_web.launch.py
 ```
+
+[http://localhost:8080](http://localhost:8080) で「試合を始める」を押します。人の番ではアームが停止してから投げ、コートから手を離して「人が投げた」を押します。両側が 6 球投げ終わると勝敗と得点が出ます。一時停止と中断の操作は [試合のルール](match_rules.md) を参照してください。
 
 ## 困ったとき
 
