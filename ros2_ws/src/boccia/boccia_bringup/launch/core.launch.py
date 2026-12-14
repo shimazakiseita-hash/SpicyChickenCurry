@@ -22,6 +22,8 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('use_look', default_value='false'),
         DeclareLaunchArgument('real', default_value='false'),
+        DeclareLaunchArgument('style_mode', default_value='auto',
+                              description='投げ方: auto (状況で選ぶ) / rotate (順番に使う、発表用) / overhand / pendulum / sidearm'),
         DeclareLaunchArgument('strategy', default_value='rule',
                               description='試合の作戦: rule (ルール) / learned (MuJoCo で学習した作戦)'),
         DeclareLaunchArgument(
@@ -42,6 +44,7 @@ def generate_launch_description():
                  'court_config': os.path.join(bringup, 'config', 'court.yaml'),
                  'use_look': ParameterValue(LaunchConfiguration('use_look'), value_type=bool),
                  'strategy': LaunchConfiguration('strategy'),
+                 'style_mode': LaunchConfiguration('style_mode'),
                  # 机 (75 cm) から床のコート (0.6〜1.5 m) へ投げる (2026-12-07、throw_table.yaml の範囲)
                  'throw_min_reach': 0.55, 'throw_max_reach': 1.40,
                  'throw_roll': 0.45,      # 床に落ちてから止まるまでに転がる距離 [m] (Gazebo で 0.2〜0.7 m)

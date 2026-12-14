@@ -63,7 +63,7 @@ class MatchNode(Node):
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
             ('throw_styles', list(THROW_STYLES)),
-            ('style_mode', 'auto'),
+            ('style_mode', 'auto'),   # auto (状況で選ぶ) / rotate (順番に使う、発表用) / overhand / pendulum / sidearm
             ('style_near_threshold', 0.95),
             ('throw_table', 'throw_table.yaml'),
             ('settle_time', 3.0),        # 投げたあと、ボールが止まるまで待つ時間 [s]
@@ -383,6 +383,12 @@ class MatchNode(Node):
     def robot_throw(self, balls, ball, jack, human_d):
         jack_xy = (jack.position.x, jack.position.y)
         mode = self.get_parameter('style_mode').value
+        if mode == 'rotate':   # 発表用: 投げるたびに throw_styles を順番に使う. 狙いもその投げ方の届く範囲から選ぶ
+            order = self.get_parameter('throw_styles').value
+            mode = order[self.match['robot_throws'] % len(order)]
+            rotate_reason = '発表用: 投げ方を順番に使います'
+        else:
+            rotate_reason = None
         styles = self.get_parameter('throw_styles').value if mode == 'auto' else [mode]
         if any(style not in THROW_STYLES for style in styles):
             self.pause('投げ方は overhand・pendulum・sidearm から指定してください')
@@ -467,7 +473,7 @@ class MatchNode(Node):
                 near_threshold=self.get_parameter('style_near_threshold').value,
                 ball_diameter=ball.diameter or self.court['ball']['diameter'])
         else:
-            style, reason = mode, '設定で投げ方を指定しました'
+            style, reason = mode, rotate_reason or '設定で投げ方を指定しました'
             if reach_by_style[mode] is None:
                 style, reason = None, '指定した投げ方の記録がありません'
         if style is None:
