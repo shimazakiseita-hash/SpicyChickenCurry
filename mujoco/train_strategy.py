@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ミニボッチャの作戦 (どこに投げるか) を PPO で学習する.
+"""ミニボッチャの作戦 (どの投げ方でどこに投げるか) を PPO で学習する.
 
 使い方 (リポジトリのルートで):
     .venv/bin/python mujoco/train_strategy.py                 # 学習 (既定 50 万ステップ = 50 万球)
@@ -10,7 +10,7 @@
     vecnormalize.pkl   観測の正規化パラメータ
     progress.csv       学習の経過 (strategy/score が 1 試合の平均得点、strategy/win_rate が勝率)
     config.json        学習の引数と git のコミット
-学習のあと、今の作戦と比べる:
+学習のあと、ルールで狙う上投げと比べる:
     .venv/bin/python mujoco/eval_strategy.py mujoco/runs/strategy_<日時>
 """
 
@@ -30,7 +30,7 @@ from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from envs.boccia_strategy import OPPONENTS, BocciaStrategyEnv  # noqa: E402
+from envs.boccia_strategy import OPPONENTS, THROW_STYLES, BocciaStrategyEnv  # noqa: E402
 
 RUNS_DIR = Path(__file__).resolve().parent / 'runs'
 
@@ -74,7 +74,7 @@ def main():
             text=True, stderr=subprocess.DEVNULL).strip()
     except (OSError, subprocess.CalledProcessError):
         commit = None
-    config = {**vars(args), 'git_commit': commit}
+    config = {**vars(args), 'git_commit': commit, 'throw_styles': THROW_STYLES}
     (run_dir / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
     torch.set_num_threads(2)
 

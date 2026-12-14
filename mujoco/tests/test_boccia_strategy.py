@@ -1,5 +1,6 @@
 """作戦の環境で、投げ方と試合のルールを確かめる."""
 
+from dataclasses import replace
 import inspect
 import sys
 from pathlib import Path
@@ -11,7 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'mujoco'))
 from envs.boccia_strategy import (  # noqa: E402
-    BALLS_PER_SIDE, BLUE, JACK, OBS_SIZE, RED, SETTLE_SPEED, BocciaStrategyEnv, ThrowModel, next_thrower,
+    BALLS_PER_SIDE, BLUE, JACK, OBS_SIZE, RED, ROBOT_THROWS, SETTLE_SPEED,
+    BocciaStrategyEnv, ThrowModel, next_thrower,
 )
 
 
@@ -22,7 +24,7 @@ def play(env, seed):
     observations = [obs]
     rewards = []
     for _ in range(BALLS_PER_SIDE):
-        obs, reward, done, truncated, info = env.step(np.array([0.0, 0.0], np.float32))
+        obs, reward, done, truncated, info = env.step(np.zeros(3, np.float32))
         assert env.observation_space.contains(obs)
         assert not truncated
         observations.append(obs)
@@ -54,7 +56,8 @@ def test_same_seed():
 def test_rolling_stop_distance(v):
     env = BocciaStrategyEnv()
     radius = env.court['radius']
-    env.set_ball(1, (0.0, 0.0, radius), (v, 0.0, 0.0))
+    floor = env.court['surface_z']
+    env.set_ball(1, (0.0, 0.0, floor + radius), (v, 0.0, 0.0))
     env.data.qvel[10] = v / radius  # すべらずに転がるように、初めから回しておく
     deceleration = env.court['rolling_resistance'] * abs(env.model.opt.gravity[2])
     stop_time = v / deceleration
@@ -69,14 +72,14 @@ def test_rolling_stop_distance(v):
 def test_landing_does_not_overlap(monkeypatch):
     env = BocciaStrategyEnv(robot_first=True)
     env.reset(seed=42)
-    env.set_ball(JACK, (0.40, 0.0, env.court['jack_radius']))
-    env.set_ball(4, (0.325, 0.0, env.court['radius']))
+    env.set_ball(JACK, (1.00, 0.0, env.court['jack_radius'] + env.court['surface_z']))
+    env.set_ball(4, (0.925, 0.0, env.court['radius'] + env.court['surface_z']))
     env.thrown[BLUE].append(4)
     monkeypatch.setattr(env, 'settle', lambda: None)
 
     env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(roll=0.06, sigma=0.0, short_prob=0.0))
     pos = env.ball_pos(1)[:2]
-    assert pos[0] == pytest.approx(0.25)
+    assert pos[0] == pytest.approx(0.85)
     for other in (JACK, 4):
         assert np.linalg.norm(env.ball_pos(other)[:2] - pos) >= 2 * env.court['radius']
     assert env.data.qvel[6] == pytest.approx(env.speed_for_roll(0.15))
@@ -86,7 +89,7 @@ def test_landing_blocked_at_front_edge(monkeypatch):
     env = BocciaStrategyEnv(robot_first=True)
     env.reset(seed=42)
     edge = env.court['rect'][0]
-    env.set_ball(JACK, (edge + 0.07, 0.0, env.court['jack_radius']))
+    env.set_ball(JACK, (edge + 0.07, 0.0, env.court['jack_radius'] + env.court['surface_z']))
     monkeypatch.setattr(env, 'settle', lambda: None)
 
     env.throw(RED, env.ball_pos(JACK)[:2], ThrowModel(roll=0.06, sigma=0.0, short_prob=0.0))
@@ -98,8 +101,8 @@ def test_jack_out_ends_match(monkeypatch):
     env = BocciaStrategyEnv(robot_first=True, shaping=True)
     env.reset(seed=9)
     x_max = env.court['rect'][1]
-    monkeypatch.setattr(env, 'settle', lambda: env.set_ball(JACK, (x_max + 0.01, 0.0, 0.04)))
-    _, reward, done, truncated, info = env.step(np.zeros(2, np.float32))
+    monkeypatch.setattr(env, 'settle', lambda: env.set_ball(JACK, (x_max + 0.01, 0.0, env.court['surface_z'] + env.court['jack_radius'])))
+    _, reward, done, truncated, info = env.step(np.zeros(3, np.float32))
     assert done and not truncated
     assert reward == 0
     assert info == {'score': 0, 'win': False, 'lose': False}
@@ -128,18 +131,18 @@ def test_next_thrower_matches_ros(monkeypatch):
     env = BocciaStrategyEnv(robot_first=True, tie_tolerance=0.0)
     env.reset(seed=34)
     radius = env.court['radius']
-    env.set_ball(JACK, (0.40, 0.0, env.court['jack_radius']))
+    env.set_ball(JACK, (1.00, 0.0, env.court['jack_radius'] + env.court['surface_z']))
     kinds = {JACK: interfaces.Ball.TYPE_JACK, RED: interfaces.Ball.TYPE_RED,
              BLUE: interfaces.Ball.TYPE_BLUE}
     for first in ('robot', 'human'):
         env.first = first
-        for red, blue in [(None, None), (0.60, None), (0.60, 0.32), (0.33, 0.32),
-                          (0.34, 0.32), (0.32, 0.32)]:
+        for red, blue in [(None, None), (1.60, None), (1.60, 0.92), (0.93, 0.92),
+                          (0.94, 0.92), (0.92, 0.92)]:
             env.thrown = {RED: [], BLUE: []}
             balls = [ball(kinds[JACK], env.ball_pos(JACK)[:2])]
             for team, i, x in [(RED, 1, red), (BLUE, 4, blue)]:
                 if x is not None:
-                    env.set_ball(i, (x, 0.0, radius))
+                    env.set_ball(i, (x, 0.0, env.court['surface_z'] + radius))
                     env.thrown[team].append(i)
                     balls.append(ball(kinds[team], env.ball_pos(i)[:2]))
             for last in (None, 'robot', 'human'):
@@ -153,36 +156,82 @@ def test_next_thrower_matches_ros(monkeypatch):
                     env.tie_tolerance = 0.0
 
 
-def test_exported_policy_matches_training(monkeypatch):
-    import pickle
+@pytest.mark.parametrize(('selector', 'style'), [
+    (-1.0, 'overhand'), (-1 / 3, 'pendulum'), (0.0, 'pendulum'),
+    (1 / 3, 'sidearm'), (1.0, 'sidearm'),
+])
+def test_action_selects_style_and_clips_reach(selector, style):
+    env = BocciaStrategyEnv()
+    assert env.action_space.shape == (3,)
+    x = (env.court['rect'][0] if style == 'sidearm' else env.court['rect'][1])
+    env.set_ball(JACK, (x, 0, env.court['surface_z'] + env.court['jack_radius']))
+    chosen, target = env.action_to_target([selector, 1, 1])
+    low, high = ROBOT_THROWS[style].reach
+    assert chosen == style
+    np.testing.assert_allclose(target, [np.clip(x + 0.15, low, high), 0], atol=1e-12)
 
+
+def test_sidearm_rolls_in_from_the_left(monkeypatch):
+    env = BocciaStrategyEnv(robot_first=True)
+    env.reset(seed=42)
+    monkeypatch.setattr(env, 'settle', lambda: None)
+    model = ROBOT_THROWS['sidearm']
+    target = np.array([1.1, 0.0])
+    # ばらつきを消して、着地点と転がる向きだけを見る.
+    env.throw(RED, target, replace(model, sigma=0, sigma_side=0))
+    land = env.ball_pos(1)[:2]
+    velocity = env.data.qvel[6:8]
+    assert land[1] > 0 and velocity[1] < 0
+    np.testing.assert_allclose(land + model.roll * velocity / np.linalg.norm(velocity), target)
+
+
+def test_floor_and_supply():
+    env = BocciaStrategyEnv(robot_first=True)
+    assert env.court['rect'] == pytest.approx((0.60, 1.50, -0.50, 0.50))
+    np.testing.assert_allclose(env.ball_pos(2)[:2], env.court['supply'])
+    assert env.ball_pos(2)[2] == pytest.approx(env.court['surface_z'] + env.court['radius'])
+    env.reset(seed=42)
+    assert env.ball_pos(JACK)[2] == pytest.approx(env.court['surface_z'] + env.court['jack_radius'])
+    assert env.roll_table[1][-1] > max(model.roll for model in ROBOT_THROWS.values())
+
+
+def test_exported_policy_matches_training(monkeypatch, tmp_path):
     from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+
+    from export_strategy import export_strategy
 
     game_dir = ROOT / 'ros2_ws/src/boccia/boccia_game'
     monkeypatch.syspath_prepend(str(game_dir))
-    strategy = pytest.importorskip('boccia_game.strategy_policy', exc_type=ImportError)
-    run = ROOT / 'mujoco/runs/strategy_20261130_134101'
-    if not (run / 'model.zip').is_file() or not (run / 'vecnormalize.pkl').is_file():
-        pytest.skip('比較に使う学習結果がありません')
-
-    model = PPO.load(run / 'model.zip', device='cpu')
-    with (run / 'vecnormalize.pkl').open('rb') as f:
-        normalizer = pickle.load(f)
-    policy = strategy.load_policy(game_dir / 'policies/strategy_v1.npz')
+    from boccia_game import strategy_policy
 
     env = BocciaStrategyEnv()
+    norm = VecNormalize(DummyVecEnv([lambda: env]), norm_reward=False)
+    model = PPO('MlpPolicy', norm, device='cpu', seed=42)
     env.first = 'human'
-    jack = (0.40, 0.02)
-    robot = [(0.30, 0.04), (0.43, 0.02)]
-    human = [(0.60, 0.01), (0.41, -0.05)]
-    env.set_ball(JACK, (*jack, env.court['jack_radius']))
+    jack = (1.10, 0.02)
+    robot = [(0.90, 0.04), (1.13, 0.02)]
+    human = [(1.60, 0.01), (1.11, -0.05)]
+    floor = env.court['surface_z']
+    env.set_ball(JACK, (*jack, floor + env.court['jack_radius']))
     env.thrown = {RED: [1, 2], BLUE: [4, 5]}
     for i, xy in zip((1, 2, 4, 5), robot + human):
-        env.set_ball(i, (*xy, env.court['radius']))
+        env.set_ball(i, (*xy, floor + env.court['radius']))
 
-    obs = strategy.build_observation(jack, robot, human, env.left(RED), env.left(BLUE), False)
+    obs = strategy_policy.build_observation(jack, robot, human, env.left(RED), env.left(BLUE), False)
     np.testing.assert_array_equal(obs, env.observation())
-    expected, _ = model.predict(normalizer.normalize_obs(env.observation()), deterministic=True)
-    action = strategy.act(policy, obs)
-    np.testing.assert_allclose(action, expected, atol=1e-5, rtol=0)
-    np.testing.assert_allclose(strategy.action_to_target(action, jack), env.action_to_target(action))
+    norm.obs_rms.update(np.stack([obs + 0.2, obs - 0.1]))
+    (tmp_path / 'config.json').write_text('{}')
+    norm.save(tmp_path / 'vecnormalize.pkl')
+    path = tmp_path / 'policy.npz'
+    for selector in (-0.8, 0, 0.8):
+        model.policy.action_net.bias.data[0] = selector
+        model.save(tmp_path / 'model.zip')
+        export_strategy(tmp_path, path)
+        policy = strategy_policy.load_policy(path)
+        expected, _ = model.predict(norm.normalize_obs(env.observation()), deterministic=True)
+        expected_style, expected_target = env.action_to_target(expected)
+        style, target = strategy_policy.act(policy, obs)
+        assert style == expected_style
+        np.testing.assert_allclose(target, expected_target, atol=1e-5, rtol=0)
+    norm.close()

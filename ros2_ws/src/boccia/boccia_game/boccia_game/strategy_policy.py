@@ -6,8 +6,8 @@ import numpy as np
 BALLS_PER_SIDE = 3
 OBS_SIZE = 23
 MAX_OFFSET = 0.15
-REACH = (0.22, 0.54)
-COURT_RECT = (0.15, 0.55, -0.25, 0.25)
+LEGACY_REACH = (0.22, 0.54)
+COURT_RECT = (0.60, 1.50, -0.50, 0.50)
 
 
 def load_policy(path):
@@ -31,7 +31,7 @@ def build_observation(jack_xy, robot_xys, human_xys, robot_left, human_left, rob
 
 
 def act(policy, obs):
-    """観測を正規化し、方策の平均を行動の範囲に収める."""
+    """観測から (投げ方, 狙う位置) を返す."""
     x = (obs - policy['obs_mean']) / np.sqrt(policy['obs_var'] + policy['obs_eps'])
     x = np.clip(x, -policy['obs_clip'], policy['obs_clip']).astype(np.float32)
     activation = policy['activation'].item()
@@ -43,16 +43,32 @@ def act(policy, obs):
             x = np.maximum(x, 0)
         else:
             raise ValueError(f'この活性化関数は使えません: {activation}')
-    return np.clip(policy['w_out'] @ x + policy['b_out'], -1, 1)
+    action = np.clip(policy['w_out'] @ x + policy['b_out'], -1, 1)
+    jack = obs[:2]
+    if action.shape == (2,):
+        # 置いてある旧版の方策も、今までと同じ狙いにする.
+        return 'overhand', _target(action, jack, policy.get('reach', LEGACY_REACH),
+                                   float(policy.get('max_offset', MAX_OFFSET)))
+
+    index = np.searchsorted(policy['style_bounds'], float(action[0]), side='right')
+    style = str(policy['styles'][index])
+    return style, _target(action[1:], jack, policy['reach'][index], float(policy['max_offset']))
 
 
 def action_to_target(action, jack_xy):
+    """従来の呼び出し方でも、act が決めた狙いを取り出せるようにする."""
+    if isinstance(action, tuple) and isinstance(action[0], str):
+        return action[1]
+    return _target(action, jack_xy, LEGACY_REACH, MAX_OFFSET)
+
+
+def _target(action, jack_xy, reach, max_offset):
     jack = np.asarray(jack_xy, dtype=float)
     toward = np.arctan2(-jack[1], -jack[0])
     angle = toward + float(np.clip(action[0], -1, 1)) * np.pi
-    distance = (float(np.clip(action[1], -1, 1)) + 1) / 2 * MAX_OFFSET
+    distance = (float(np.clip(action[1], -1, 1)) + 1) / 2 * max_offset
     target = jack + distance * np.array([np.cos(angle), np.sin(angle)])
-    reach = np.linalg.norm(target)
-    if reach == 0:
-        return np.array([REACH[0], 0.0])
-    return target / reach * np.clip(reach, *REACH)
+    norm = np.linalg.norm(target)
+    if norm == 0:
+        return np.array([reach[0], 0.0])
+    return target / norm * np.clip(norm, *reach)

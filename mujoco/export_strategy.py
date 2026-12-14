@@ -9,11 +9,13 @@ import numpy as np
 import torch
 from stable_baselines3 import PPO
 
-from envs.boccia_strategy import MAX_OFFSET, OBS_SIZE
+from envs.boccia_strategy import ACTION_SIZE, MAX_OFFSET, OBS_SIZE, ROBOT_THROWS, STYLE_BOUNDS, THROW_STYLES
 
 
 def export_strategy(run_dir, path):
     policy = PPO.load(run_dir / 'model.zip', device='cpu').policy
+    if policy.action_space.shape != (ACTION_SIZE,) or policy.observation_space.shape != (OBS_SIZE,):
+        raise ValueError('3 種類の投げ方で学習した作戦を指定してください')
     # 観測の正規化に使う値だけを読むので、環境は作らない.
     with (run_dir / 'vecnormalize.pkl').open('rb') as f:
         normalizer = pickle.load(f)
@@ -35,7 +37,9 @@ def export_strategy(run_dir, path):
         'obs_eps': normalizer.epsilon,
         'obs_size': OBS_SIZE,
         'max_offset': MAX_OFFSET,
-        'reach': (0.22, 0.54),
+        'styles': THROW_STYLES,
+        'style_bounds': STYLE_BOUNDS,
+        'reach': [ROBOT_THROWS[style].reach for style in THROW_STYLES],
         'run_name': run_dir.resolve().name,
         'config_json': (run_dir / 'config.json').read_text(encoding='utf-8'),
     }

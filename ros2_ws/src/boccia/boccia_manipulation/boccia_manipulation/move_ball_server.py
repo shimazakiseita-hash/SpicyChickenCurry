@@ -1146,28 +1146,6 @@ class MoveBallServer(Node):
 
     def choose_aim(self, goal, result):
         """目標から投げ方を決めて result に書く. 決められなければ理由を返す."""
-        if goal.style == ThrowBall.Goal.STYLE_SIDEARM:
-            try:
-                style, tilt, radius, height = self.sidearm_pose()
-                ball_radius = (goal.ball.diameter or self.court['ball']['diameter']) / 2
-                drop = height - self.court['court']['surface_z'] - ball_radius
-                if drop <= 0.0:
-                    raise MotionError('サイドスローでボールを離す高さが床に近すぎます')
-                chosen = targeting.aim_sidearm(goal.target.x, goal.target.y, radius,
-                                               math.sqrt(2 * drop / GRAVITY))
-                if chosen is None:
-                    raise MotionError('サイドスローの接線が目標に届きません')
-                direction, speed = chosen
-                names, _ = self.arm_joints(0.0, tilt, style)
-                self.sidearm_plan(speed, direction, names)
-            except MotionError as e:
-                return str(e)
-            result.style = goal.style
-            result.direction, result.swing_speed = direction, speed
-            result.release_tilt = sidearm_release_pan(direction)
-            result.expected_spread = float('nan')
-            return None
-
         config = os.path.join(get_package_share_directory('boccia_manipulation'), 'config')
         path = os.path.join(config, self.p['throw_table'] or 'throw_table.yaml')   # 相対パスなら config から
         try:
@@ -1182,15 +1160,38 @@ class MoveBallServer(Node):
         styles = tuple(name for name, value in style_ids.items() if value == goal.style) or targeting.STYLES
         if not [e for e in entries if e.style in styles]:
             return f'狙うための表 {path} に{"・".join(styles)}の記録がありません (README の「狙って投げる」)'
-        chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles)
+        radius = targeting.SIDEARM_RADIUS
+        sidearm_joints = None
+        if 'sidearm' in styles and any(e.style == 'sidearm' for e in entries):
+            try:
+                style, tilt, radius, _ = self.sidearm_pose()
+                sidearm_joints, _ = self.arm_joints(0.0, tilt, style)
+            except MotionError as e:
+                if styles == ('sidearm',):
+                    return str(e)
+                styles = tuple(name for name in styles if name != 'sidearm')
+        chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles, sidearm_radius=radius)
+        if chosen is not None and chosen.style == 'sidearm':
+            try:
+                self.sidearm_plan(chosen.speed, chosen.direction, sidearm_joints)
+            except MotionError as e:
+                if styles == ('sidearm',):
+                    return str(e)
+                styles = tuple(name for name in styles if name != 'sidearm')
+                chosen = targeting.aim(entries, goal.target.x, goal.target.y, styles)
         if chosen is None:
-            lo, hi = targeting.reach_range(entries, styles)
+            reach = targeting.reach_range(entries, styles, sidearm_radius=radius)
+            if reach is None:
+                return '表の投げ方で目標に届きません'
+            lo, hi = reach
             distance = np.hypot(goal.target.x, goal.target.y)
             return (f'目標 ({goal.target.x:.3f}, {goal.target.y:.3f}) は根元から {distance:.3f} m で、'
                     f'表の届く範囲 {lo:.3f}〜{hi:.3f} m の外です')
         result.style = style_ids[chosen.style]
         result.direction, result.swing_speed = chosen.direction, chosen.speed
-        result.release_tilt, result.expected_spread = chosen.release_tilt, chosen.spread
+        result.release_tilt = (sidearm_release_pan(chosen.direction)
+                               if chosen.style == 'sidearm' else chosen.release_tilt)
+        result.expected_spread = chosen.spread
         return None
 
     def execute_throw(self, goal_handle):

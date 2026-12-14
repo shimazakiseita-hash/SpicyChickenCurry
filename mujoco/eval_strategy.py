@@ -2,7 +2,7 @@
 """作戦を比べる: 同じジャックの位置・同じばらつきの乱数で何試合もして、得点と勝率を出す.
 
 使い方 (リポジトリのルートで):
-    .venv/bin/python mujoco/eval_strategy.py                                   # 今の作戦とランダム
+    .venv/bin/python mujoco/eval_strategy.py                                   # ルールで狙う上投げとランダム
     .venv/bin/python mujoco/eval_strategy.py mujoco/runs/strategy_<日時>       # 学習した作戦も
 
 得点はロボットから見た値 (勝てば +得点、負ければ -得点).
@@ -53,6 +53,9 @@ def load_policy(run_dir):
 
     def choose(env, obs):
         action, _ = model.predict(norm.normalize_obs(obs[:obs_size]), deterministic=True)
+        if model.action_space.shape == (2,):
+            # 投げ方を選ぶ前の作戦は、上投げで評価する.
+            action = np.insert(action, 0, -1.0)
         return 'action', action
     return choose
 
@@ -67,7 +70,7 @@ def main():
     if args.games <= 0:
         parser.error('--games は 1 以上にしてください')
     policies = [
-        ('今の作戦', lambda e, o: ('target', e.heuristic())),
+        ('ルールで狙う上投げ', lambda e, o: ('target', e.heuristic())),
         ('ランダム', lambda e, o: ('action', e.action_space.sample())),
     ]
     if args.run_dir:

@@ -1,20 +1,21 @@
-"""ミニボッチャの作戦 (どこに投げるか) を学習する環境. ロボット (赤) vs 人のモデル (青) の 1 エンド.
+"""ミニボッチャの作戦 (どの投げ方でどこに投げるか) を学習する環境. ロボット (赤) vs 人のモデル (青) の 1 エンド.
 
-MuJoCo では台とボールだけを計算する (アームは入れない). 投げは「狙った位置に止まるように、
+MuJoCo では床とボールだけを計算する (アームは入れない). 投げは「狙った位置に止まるように、
 手前に落として転がす」と考え、狙いにばらつきを足す. ボールどうしの当たり・転がりは MuJoCo が計算する.
 
 1 ステップ = ロボットの 1 球. 人の番は環境の中で人のモデルが投げる. ルールは match.py と同じ
 (ジャックから遠い側が次を投げる. 片方が投げ終わったら、もう片方が残りを全部投げる).
 
-行動 (2 次元、-1〜1):
-  [0] 向き: ジャックから見た角度. 0 = ロボットの側、±1 = ±180° (ジャックの奥)
-  [1] 距離: ジャックの中心から 0〜MAX_OFFSET [m]. 0 ならジャックに当てにいく
+行動 (3 次元、-1〜1):
+  [0] 投げ方: -1〜1 を 3 等分して、上投げ、下投げ、サイドスロー
+  [1] 向き: ジャックから見た角度. 0 = ロボットの側、±1 = ±180° (ジャックの奥)
+  [2] 距離: ジャックの中心から 0〜MAX_OFFSET [m]. 0 ならジャックに当てにいく
 観測 (OBS_SIZE 次元): build_observation を参照. 位置は base_link 座標 [m]
 報酬: 試合が終わったときに、勝てば +得点、負ければ -得点.
       shaping=True のときだけ、途中の距離の差の変化も報酬に足す.
 
 寸法 (コート、ボール、置き場) は ROS と同じ court.yaml から読む.
-今の ROS の作戦 (selection.choose_game_target) を heuristic_target として入れてあり、学習した方策と比べる.
+ROS の狙いの決め方 (selection.choose_game_target) を heuristic_target に使い、学習した方策と比べる.
 """
 
 from dataclasses import dataclass, replace
@@ -30,6 +31,9 @@ COURT_YAML = Path(__file__).resolve().parents[2] / 'ros2_ws/src/boccia/boccia_br
 JACK, RED, BLUE = 0, 1, 2
 BALLS_PER_SIDE = 3
 MAX_OFFSET = 0.15          # 行動の距離の最大 [m] (ジャックの中心から)
+THROW_STYLES = ('overhand', 'pendulum', 'sidearm')
+STYLE_BOUNDS = (-1 / 3, 1 / 3)
+ACTION_SIZE = 3
 OBS_SIZE = 5 + 2 * BALLS_PER_SIDE * 3
 OPPONENTS = ('heuristic', 'jack', 'random')
 TIMESTEP = 0.002
@@ -41,14 +45,30 @@ MAX_SETTLE_TIME = 4.0      # 1 球ごとに計算する最大の時間 [s]
 class ThrowModel:
     """投げのばらつき. 狙った位置に止まるように、roll [m] 手前に落として転がす."""
 
-    roll: float = 0.30             # 落ちてから止まるまでの距離の目安 (T12 の投げ方に合わせた値)
-    sigma: float = 0.008           # 止まる位置のばらつき (標準偏差) [m]
-    short_prob: float = 0.3        # 「手前に落ちる」が起きる確率 (Gazebo の 75 mm: 3 回に 1 回)
-    short: float = 0.045           # そのときに手前にずれる距離 [m]
+    roll: float = 0.30
+    sigma: float = 0.03           # 止まる位置の前後の標準偏差 [m]
+    sigma_side: float | None = None  # 左右の標準偏差 [m] (指定しなければ前後と同じ)
+    reach: tuple[float, float] | None = None  # 根元から止まる位置までの距離 [m]
+    short_prob: float = 0.0
+    short: float = 0.045
+    release_side: float = 0.0    # 投げる向きに対して左に離す距離 [m]
 
 
-ROBOT_THROW = ThrowModel()
-HUMAN_THROW = ThrowModel(sigma=0.03, short_prob=0.0)   # 人のモデル: ばらつきが大きい
+# docs/data/sim_desk_{overhand,pendulum,sidearm}_20261207.csv の成功した投球から計算.
+# 届く範囲は final の原点からの距離の最小・最大、roll は |final - landing| の平均.
+# σ は同じ speed / release_tilt / lead / direction の平均を引き、
+# 投げた方向とその左に分けた残差の標準偏差. サイドスローの離す距離は predicted の横成分の大きさ.
+# 実機 (docs/data/real_desk_*_20261207.csv) は各条件 1 回. 確認できた最遠の距離は
+# 上投げ 0.90 m、下投げ 0.45 m、サイドスロー約 1.11 m.
+ROBOT_THROWS = {
+    'overhand': ThrowModel(roll=0.404452, sigma=0.049605, sigma_side=0.005808,
+                           reach=(0.508721, 1.526456)),
+    'pendulum': ThrowModel(roll=0.310630, sigma=0.014088, sigma_side=0.008767,
+                           reach=(0.661280, 0.970335)),
+    'sidearm': ThrowModel(roll=0.501329, sigma=0.117472, sigma_side=0.098829,
+                          reach=(0.909569, 1.589909), release_side=0.589460),
+}
+HUMAN_THROW = ThrowModel()  # 人は床に立って投げる.
 
 
 def load_court(path=COURT_YAML):
@@ -58,6 +78,8 @@ def load_court(path=COURT_YAML):
     return {
         'rect': (court['origin']['x'], court['origin']['x'] + court['length'],
                  court['origin']['y'], court['origin']['y'] + court['width']),
+        'surface_z': court['surface_z'],
+        'supply': (c['supply']['x'], c['supply']['y']),
         'radius': c['ball']['diameter'] / 2,
         'jack_radius': c['ball']['jack_diameter'] / 2,
         'mass': c['ball']['mass'],
@@ -66,10 +88,13 @@ def load_court(path=COURT_YAML):
 
 
 def build_model(court, rolling_friction):
-    """台 (z = 0 の平面) とボール 7 個の MuJoCo モデル. 使わないボールはコートの外の遠くに置いておく."""
+    """床の平面と、置き場に並べたボール 7 個の MuJoCo モデル."""
     r, rj, m = court['radius'], court['jack_radius'], court['mass']
     resistance = court.get('rolling_resistance', 0.02)
-    table_friction = resistance * r if rolling_friction is None else rolling_friction
+    floor_z = court['surface_z']
+    sx, sy = court['supply']
+    spacing = max(0.09, 2 * max(r, rj) + 0.01)
+    floor_friction = resistance * r if rolling_friction is None else rolling_friction
     contacts = []
     balls = []
     for i in range(1 + 2 * BALLS_PER_SIDE):
@@ -77,13 +102,16 @@ def build_model(court, rolling_friction):
         friction = rolling_friction
         if friction is None:
             friction = resistance * radius
-            # 接点まわりの慣性は 1.4 × 質量 × 半径². 台の接点でだけ
+            # 接点まわりの慣性は 1.4 × 質量 × 半径². 床の接点でだけ
             # トルクを 1.4 倍にして、減速を μ_r × g に合わせる.
-            contacts.append(f'<pair geom1="table" geom2="ball{i}" condim="6" '
+            contacts.append(f'<pair geom1="floor" geom2="ball{i}" condim="6" '
                             f'friction="0.6 0.6 0.005 {1.4 * friction} {1.4 * friction}"/>')
         rgba = ['1 1 1 1', '0.85 0.1 0.1 1', '0.1 0.2 0.85 1'][0 if i == 0 else (1 if i <= BALLS_PER_SIDE else 2)]
+        x = sx if i == JACK else sx + ((i - 1) % BALLS_PER_SIDE - 1) * spacing
+        row = -1 if i == JACK else (i - 1) // BALLS_PER_SIDE
+        y = sy + row * spacing
         balls.append(f'''
-    <body name="ball{i}" pos="{3 + i * 0.2} 3 {radius}">
+    <body name="ball{i}" pos="{x} {y} {floor_z + radius}">
       <freejoint/>
       <geom name="ball{i}" type="sphere" size="{radius}" mass="{m}" rgba="{rgba}" condim="6"
             friction="0.6 0.005 {friction}"/>
@@ -93,7 +121,7 @@ def build_model(court, rolling_friction):
   <!-- cone="elliptic": 摩擦がどの向きにも同じになる (初期設定の pyramidal だと、斜めに転がすと横に曲がった) -->
   <option timestep="{TIMESTEP}" gravity="0 0 -9.81" cone="elliptic"/>
   <worldbody>
-    <geom name="table" type="plane" size="5 5 0.1" condim="6" friction="0.6 0.005 {table_friction}"/>
+    <geom name="floor" type="plane" pos="0 0 {floor_z}" size="5 5 0.1" condim="6" friction="0.6 0.005 {floor_friction}"/>
     {''.join(balls)}
   </worldbody>
   <contact>{''.join(contacts)}</contact>
@@ -123,7 +151,7 @@ def next_thrower(robot_best, human_best, robot_left, human_left, last, first='ro
 
 
 def heuristic_target(jack, others, court, standoff=0.085, clearance=0.085, roll=0.08,
-                     reach=(0.22, 0.54), margin=0.04):
+                     reach=(0.0, np.inf), margin=0.04):
     """今の ROS の作戦 (boccia_game/selection.py の choose_game_target) と同じ選び方.
 
     ジャックのロボット側 standoff の点から、ジャックのまわりを回して空いた点を探す.
@@ -158,11 +186,12 @@ def heuristic_target(jack, others, court, standoff=0.085, clearance=0.085, roll=
 class BocciaStrategyEnv(gym.Env):
     metadata = {'render_modes': []}
 
-    def __init__(self, robot_throw=ROBOT_THROW, human_throw=HUMAN_THROW, shaping=False,
+    def __init__(self, robot_throws=None, human_throw=HUMAN_THROW, shaping=False,
                  rolling_friction=None, court=None, seed=None, opponent='mixed',
                  robot_first=None, tie_tolerance=0.015):
         self.court = court or load_court()
-        self.robot_throw, self.human_throw = robot_throw, human_throw
+        self.robot_throws = ROBOT_THROWS if robot_throws is None else robot_throws
+        self.human_throw = human_throw
         self.shaping = shaping
         if opponent not in (*OPPONENTS, 'mixed'):
             raise ValueError(f'相手のモデルが見つかりません: {opponent}')
@@ -171,7 +200,7 @@ class BocciaStrategyEnv(gym.Env):
         self.tie_tolerance = tie_tolerance
         self.model = mujoco.MjModel.from_xml_string(build_model(self.court, rolling_friction))
         self.data = mujoco.MjData(self.model)
-        self.action_space = gym.spaces.Box(-1.0, 1.0, (2,), np.float32)
+        self.action_space = gym.spaces.Box(-1.0, 1.0, (ACTION_SIZE,), np.float32)
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_SIZE,), np.float32)
         self._seed_rngs(seed)
 
@@ -219,10 +248,15 @@ class BocciaStrategyEnv(gym.Env):
         i = (1 if team == RED else 1 + BALLS_PER_SIDE) + len(self.thrown[team])
         target = np.asarray(target, float)
         distance = np.linalg.norm(target)
-        direction = target / distance if distance else np.array([1.0, 0.0])
+        angle = np.arctan2(target[1], target[0])
+        if model.release_side:
+            # 離す点と投げる向きは直角. 狙いが接線の先に来る向きを求める.
+            angle -= np.arcsin(model.release_side / distance)
+        direction = np.array([np.cos(angle), np.sin(angle)])
         side = np.array([-direction[1], direction[0]])
         rng = self.robot_rng if team == RED else self.human_rng
-        offset = rng.normal(0, model.sigma, 2)
+        sigma_side = model.sigma if model.sigma_side is None else model.sigma_side
+        offset = rng.normal(0, [model.sigma, sigma_side])
         if rng.random() < model.short_prob:
             offset[0] -= model.short
         rest = target + direction * offset[0] + side * offset[1]      # 止まるはずの位置
@@ -252,7 +286,7 @@ class BocciaStrategyEnv(gym.Env):
         land -= direction * shift
         # 何も無ければ rest に止まる速さで転がす (速さは転がる距離から、あらかじめ測った関係で決める)
         speed = self.speed_for_roll(model.roll + shift)
-        self.set_ball(i, (*land, self.court['radius'] + 0.002), (*(direction * speed), 0.0))
+        self.set_ball(i, (*land, self.court['surface_z'] + self.court['radius'] + 0.002), (*(direction * speed), 0.0))
         self.settle()
 
     def speed_for_roll(self, roll):
@@ -260,13 +294,13 @@ class BocciaStrategyEnv(gym.Env):
         return float(np.interp(roll, self.roll_table[1], self.roll_table[0]))
 
     def calibrate_rolling(self):
-        """何も無い台で、初めの速さと転がる距離の関係を測って、speed_for_roll の係数を決める."""
-        speeds = np.linspace(0.05, 1.2, 24)
+        """何も無い床で、初めの速さと転がる距離の関係を測って、speed_for_roll の係数を決める."""
+        speeds = np.arange(1, 41) * 0.05
         rolls = []
         for v in speeds:
             mujoco.mj_resetData(self.model, self.data)
             self.thrown = {RED: [], BLUE: []}
-            self.set_ball(1, (0.2, 0.0, self.court['radius'] + 0.002), (v, 0.0, 0.0))
+            self.set_ball(1, (0.2, 0.0, self.court['surface_z'] + self.court['radius'] + 0.002), (v, 0.0, 0.0))
             self.settle()
             rolls.append(self.ball_pos(1)[0] - 0.2)
         self.roll_table = (speeds, np.maximum.accumulate(np.array(rolls)))   # 補間のため単調にする
@@ -283,7 +317,7 @@ class BocciaStrategyEnv(gym.Env):
         mujoco.mj_resetData(self.model, self.data)
         x0, x1, y0, y1 = self.court['rect']
         jack = (self.jack_rng.uniform(x0 + 0.10, x1 - 0.08), self.jack_rng.uniform(y0 + 0.10, y1 - 0.10))
-        self.set_ball(0, (*jack, self.court['jack_radius']))
+        self.set_ball(0, (*jack, self.court['surface_z'] + self.court['jack_radius']))
         mujoco.mj_forward(self.model, self.data)
         self.thrown = {RED: [], BLUE: []}
         self.last = None
@@ -313,7 +347,7 @@ class BocciaStrategyEnv(gym.Env):
         while self.who_next() == 'human':
             jack = self.ball_pos(0)[:2]
             if self.match_opponent == 'heuristic':
-                target = self.heuristic()
+                target = self.heuristic(human=True)
             elif self.match_opponent == 'jack':
                 target = jack - jack / np.linalg.norm(jack) * 0.085
             else:
@@ -322,31 +356,40 @@ class BocciaStrategyEnv(gym.Env):
             self.last = 'human'
 
     def action_to_target(self, action):
-        jack = self.ball_pos(0)[:2]
+        style = THROW_STYLES[np.searchsorted(STYLE_BOUNDS, float(action[0]), side='right')]
+        jack = self.ball_pos(JACK)[:2]
         toward = np.arctan2(-jack[1], -jack[0])          # ジャックから見たロボットの向き
-        angle = toward + float(np.clip(action[0], -1, 1)) * np.pi
-        dist = (float(np.clip(action[1], -1, 1)) + 1) / 2 * MAX_OFFSET
+        angle = toward + float(np.clip(action[1], -1, 1)) * np.pi
+        dist = (float(np.clip(action[2], -1, 1)) + 1) / 2 * MAX_OFFSET
         target = jack + dist * np.array([np.cos(angle), np.sin(angle)])
-        # 投げて届く範囲 (根元から 0.22〜0.54 m、ROS の throw_min_reach / throw_max_reach) に収める
-        d = np.linalg.norm(target)
-        if d == 0:
-            return np.array([0.22, 0.0])
-        return target / d * np.clip(d, 0.22, 0.54)
+        return style, self.clip_target(target, style)
+
+    def clip_target(self, target, style):
+        target = np.asarray(target, dtype=float)
+        distance = np.linalg.norm(target)
+        reach = self.robot_throws[style].reach
+        if distance == 0:
+            return np.array([reach[0], 0.0])
+        return target / distance * np.clip(distance, *reach)
 
     def step(self, action):
-        return self.step_target(self.action_to_target(action))
+        style, target = self.action_to_target(action)
+        return self.step_target(target, style)
 
-    def heuristic(self):
-        """今の ROS の作戦で選んだ狙い (比べるとき用)."""
-        jack = self.ball_pos(0)[:2]
+    def heuristic(self, *, human=False):
+        """ジャックのまわりで転がす線が空いている狙いを探す."""
+        jack = self.ball_pos(JACK)[:2]
         others = [self.ball_pos(i)[:2] for t in (RED, BLUE) for i in self.thrown[t]]
-        return heuristic_target(jack, others, self.court)
+        if human:
+            return heuristic_target(jack, others, self.court)
+        model = self.robot_throws['overhand']
+        return heuristic_target(jack, others, self.court, roll=model.roll, reach=model.reach)
 
-    def step_target(self, target):
-        """狙う位置 (base_link) を直接指定して 1 球投げる. 学習以外 (今の作戦との比較など) で使う."""
+    def step_target(self, target, style='overhand'):
+        """投げ方と狙う位置 (base_link) を直接指定して 1 球投げる."""
         reward = 0.0
         if self.who_next() is not None:
-            self.throw(RED, target, self.robot_throw)
+            self.throw(RED, self.clip_target(target, style), self.robot_throws[style])
             self.last = 'robot'
             self.play_until_robot_turn()
             if self.shaping and self.on_court(self.ball_pos(JACK)):

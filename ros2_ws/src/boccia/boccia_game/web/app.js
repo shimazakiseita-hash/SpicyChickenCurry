@@ -102,6 +102,28 @@ function render() {
   byId("status").textContent = state.message;
   byId("spinner").hidden = !["look", "throw", "settle"].includes(waiting);
   const reason = byId("reason");
+  const styleLabel = new Map([
+    ["overhand", "上投げ"], ["pendulum", "下投げ"], ["sidearm", "サイドスロー"],
+    ["underhand", "下投げ"], ["roll", "転がし"], ["auto", "自動"],
+  ]).get(state.throw_style);
+  let style = byId("throw-style");
+  if (!style) {
+    style = document.createElement("div");
+    style.id = "throw-style";
+    reason.before(style);
+  }
+  style.hidden = turn !== "robot" || !styleLabel;
+  if (style.hidden) {
+    style.replaceChildren();
+  } else {
+    const label = document.createElement("strong");
+    label.style.display = "block";
+    label.style.fontSize = "1.5rem";
+    label.textContent = styleLabel;
+    const detail = document.createElement("small");
+    detail.textContent = state.style_reason ?? "";
+    style.replaceChildren(label, detail);
+  }
   reason.hidden = turn !== "robot" || !state.target_reason;
   reason.textContent = reason.hidden ? "" : "狙いの理由　" + state.target_reason;
   byId("pause").hidden = phase !== "paused";

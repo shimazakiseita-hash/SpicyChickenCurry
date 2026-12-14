@@ -28,6 +28,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from boccia_interfaces.action import ThrowBall
 from boccia_interfaces.msg import Ball, BallArray
+from boccia_manipulation import targeting
 from geometry_msgs.msg import PointStamped
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -39,8 +40,12 @@ from boccia_game.match import HUMAN, ROBOT, closest_distance, match_result, next
 from boccia_game.selection import choose_game_target, find_jack, inside_rect, unplayed_balls
 from boccia_game.strategy_policy import act, action_to_target, build_observation, load_policy
 
+from boccia_game.style_selection import choose_style
+
+THROW_STYLES = ('overhand', 'pendulum', 'sidearm')
 STYLES = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
-          'underhand': ThrowBall.Goal.STYLE_UNDERHAND}
+          'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'pendulum': ThrowBall.Goal.STYLE_PENDULUM,
+          'sidearm': ThrowBall.Goal.STYLE_SIDEARM, 'roll': ThrowBall.Goal.STYLE_ROLL}
 NAMES = {ROBOT: 'ロボット', HUMAN: '人'}
 
 
@@ -57,6 +62,10 @@ class MatchNode(Node):
             ('robot_first', True),       # ロボットが先攻
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
+            ('throw_styles', list(THROW_STYLES)),
+            ('style_mode', 'auto'),
+            ('style_near_threshold', 0.95),
+            ('throw_table', 'throw_table.yaml'),
             ('settle_time', 3.0),        # 投げたあと、ボールが止まるまで待つ時間 [s]
             ('strategy', 'rule'),
             ('strategy_policy', str(policy_path)),
@@ -92,6 +101,8 @@ class MatchNode(Node):
         self.pause_reason = None
         self.target = None
         self.target_reason = None
+        self.throw_style = None
+        self.style_reason = None
         self.can_count_throw = False
         self.goal_pending = False
         self.throw_goal = None
@@ -143,6 +154,8 @@ class MatchNode(Node):
             'pause_reason': self.pause_reason,
             'target': self.target,
             'target_reason': self.target_reason,
+            'throw_style': self.throw_style,
+            'style_reason': self.style_reason,
             'strategy': self.strategy,
             'robot_throws': match.get('robot_throws', 0),
         }
@@ -229,6 +242,8 @@ class MatchNode(Node):
         self.waiting_for = None
         self.target = None
         self.target_reason = None
+        self.throw_style = None
+        self.style_reason = None
         self.say('試合を止めました')
 
     def on_resume(self, request, response):
@@ -253,6 +268,8 @@ class MatchNode(Node):
         self.turn = None
         self.target = None
         self.target_reason = None
+        self.throw_style = None
+        self.style_reason = None
         response.success = True
         response.message = '投球を 1 球数えて再開します' if count_throw else '試合を再開します'
         self.say(response.message)
@@ -322,6 +339,8 @@ class MatchNode(Node):
         self.turn = None
         self.target = None
         self.target_reason = None
+        self.throw_style = None
+        self.style_reason = None
         balls = list(self.balls.balls) if self.balls else []
         jack = find_jack(balls)
         if jack is None:
@@ -363,8 +382,30 @@ class MatchNode(Node):
 
     def robot_throw(self, balls, ball, jack, human_d):
         jack_xy = (jack.position.x, jack.position.y)
-        reach = (self.get_parameter('throw_min_reach').value,
-                 self.get_parameter('throw_max_reach').value)
+        mode = self.get_parameter('style_mode').value
+        styles = self.get_parameter('throw_styles').value if mode == 'auto' else [mode]
+        if any(style not in THROW_STYLES for style in styles):
+            self.pause('投げ方は overhand・pendulum・sidearm から指定してください')
+            return
+        config = Path(get_package_share_directory('boccia_manipulation')) / 'config'
+        path = config / (self.get_parameter('throw_table').value or 'throw_table.yaml')
+        try:
+            entries = targeting.load_table(path)
+        except FileNotFoundError:
+            self.get_logger().warn(f'狙うための表 {path} がありません')
+            entries = []
+        reach_by_style = {style: targeting.reach_range(entries, (style,)) for style in styles}
+
+        # 重なる範囲をまとめ、どの投げ方も届かない間は候補から外す.
+        ranges = []
+        for lo, hi in sorted(bounds for bounds in reach_by_style.values() if bounds is not None):
+            if ranges and lo <= ranges[-1][1]:
+                ranges[-1] = (ranges[-1][0], max(ranges[-1][1], hi))
+            else:
+                ranges.append((lo, hi))
+        if not ranges:
+            ranges.append((self.get_parameter('throw_min_reach').value,
+                           self.get_parameter('throw_max_reach').value))
         target = None
         fallback = ''
         if self.strategy == 'learned':
@@ -377,17 +418,23 @@ class MatchNode(Node):
             distance = math.hypot(*learned_target)
             # 届く範囲の端では、浮動小数点の丸めで少しずれることがある.
             if (inside_rect(*learned_target, self.court_rect)
-                    and reach[0] - 1e-12 <= distance <= reach[1] + 1e-12):
+                    and any(lo - 1e-12 <= distance <= hi + 1e-12 for lo, hi in ranges)):
                 target = learned_target
             else:
                 fallback = '学習した作戦の狙いが届かないので、ルールの作戦: '
                 self.get_logger().warn(f'{fallback}狙いを選び直します')
         learned = target is not None
         if not learned:
-            target = choose_game_target(
-                jack_xy, balls, self.get_parameter('jack_standoff').value,
-                self.get_parameter('game_clearance').value, self.court_rect, reach,
-                roll=self.get_parameter('throw_roll').value)
+            candidates = [
+                choose_game_target(
+                    jack_xy, balls, self.get_parameter('jack_standoff').value,
+                    self.get_parameter('game_clearance').value, self.court_rect, reach,
+                    roll=self.get_parameter('throw_roll').value)
+                for reach in ranges
+            ]
+            target = min((p for p in candidates if p is not None),
+                         key=lambda p: (round(math.dist(p, jack_xy), 12), math.hypot(*p)),
+                         default=None)
         if target is None:
             self.pause('ジャックのまわりに狙える場所がありません')
             return
@@ -405,7 +452,22 @@ class MatchNode(Node):
         point.header.frame_id = 'base_link'
         point.point.x, point.point.y = target
         self.target_pub.publish(point)
-        goal = ThrowBall.Goal(aim=True, style=STYLES[self.get_parameter('throw_style').value])
+        if mode == 'auto':
+            others = [(b.position.x, b.position.y) for b in balls if b is not ball and b is not jack]
+            style, reason = choose_style(
+                target, jack_xy, others, reach_by_style, self.court_rect,
+                near_threshold=self.get_parameter('style_near_threshold').value,
+                ball_diameter=ball.diameter or self.court['ball']['diameter'])
+        else:
+            style, reason = mode, '設定で投げ方を指定しました'
+            if reach_by_style[mode] is None:
+                style, reason = None, '指定した投げ方の記録がありません'
+        if style is None:
+            style = self.get_parameter('throw_style').value
+            reason += '。設定済みの投げ方に戻します'
+            self.get_logger().warn(reason)
+        self.throw_style, self.style_reason = style, reason
+        goal = ThrowBall.Goal(aim=True, style=STYLES[style])
         goal.ball = ball
         goal.obstacles = [b for b in balls if b is not ball]
         goal.target.x, goal.target.y = target

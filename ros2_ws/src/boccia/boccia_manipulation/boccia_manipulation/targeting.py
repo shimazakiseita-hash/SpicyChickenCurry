@@ -23,6 +23,9 @@ from itertools import groupby
 
 import yaml
 
+# Gazebo の机から投げるときの、根元からボールを離す位置までの距離 [m].
+SIDEARM_RADIUS = 0.59
+
 STYLES = ('overhand', 'underhand', 'roll', 'pendulum', 'sidearm')
 
 
@@ -72,37 +75,48 @@ def curves(entries: list[TableEntry], styles=STYLES):
             for (style, tilt), group in groupby(selected, key=key)]
 
 
-def reach_range(entries: list[TableEntry], styles=STYLES):
+def reach_range(entries: list[TableEntry], styles=STYLES, *, sidearm_radius=SIDEARM_RADIUS):
     """届く距離の範囲 (最小, 最大) [m]. 表が空なら None."""
-    reaches = [e.reach for e in entries if e.style in styles]
+    reaches = [math.hypot(e.forward, sidearm_radius) if e.style == 'sidearm' else e.reach
+               for e in entries if e.style in styles]
     return (min(reaches), max(reaches)) if reaches else None
 
 
-def aim(entries: list[TableEntry], target_x: float, target_y: float, styles=STYLES) -> Aim | None:
+def aim(entries: list[TableEntry], target_x: float, target_y: float, styles=STYLES, *,
+        sidearm_radius=SIDEARM_RADIUS) -> Aim | None:
     """目標 (base_link の x, y) に落とす投げ方. 表のどの範囲にも入らなければ None.
 
     表の外に伸ばして (外挿して) 使うことはしない. 測っていない速さは、関節の可動範囲を
     超えたり、思ったように飛ばなかったりするかもしれないため.
     """
     distance = math.hypot(target_x, target_y)
+    bearing = math.atan2(target_y, target_x)
     candidates = []
     for style, tilt, curve in curves(entries, styles):
-        for a, b in zip(curve, curve[1:]):
-            lo, hi = sorted((a.reach, b.reach))
-            if not lo <= distance <= hi or a.reach == b.reach:
+        if style == 'sidearm':
+            tangent = sidearm_tangent(target_x, target_y, sidearm_radius)
+            if tangent is None:
                 continue
-            t = (distance - a.reach) / (b.reach - a.reach)
+            direction, length = tangent
+            # 表の forward は、離す位置から接線の向きに進んだ距離.
+            distances = [e.forward for e in curve]
+        else:
+            direction, length = bearing, distance
+            distances = [e.reach for e in curve]
+        for a, b, start, end in zip(curve, curve[1:], distances, distances[1:]):
+            if start == end or not min(start, end) - 1e-12 <= length <= max(start, end) + 1e-12:
+                continue
+            t = max(0.0, min(1.0, (length - start) / (end - start)))
             lerp = lambda u, v: u + (v - u) * t  # noqa: E731
-            offset = lerp(a.offset_angle, b.offset_angle)
-            candidates.append(Aim(style, tilt, lerp(a.speed, b.speed),
-                                  math.atan2(target_y, target_x) - offset, lerp(a.spread, b.spread)))
+            heading = direction if style == 'sidearm' else direction - lerp(a.offset_angle, b.offset_angle)
+            candidates.append(Aim(style, tilt, lerp(a.speed, b.speed), heading, lerp(a.spread, b.spread)))
     if not candidates:
         return None
     return min(candidates, key=lambda c: (c.spread, c.speed))
 
 
-def aim_sidearm(target_x, target_y, radius, flight_time):
-    """離す位置から目標への接線を求め、落下時間から根元の角速度を出す."""
+def sidearm_tangent(target_x, target_y, radius):
+    """離す位置から目標への接線の向きと長さを返す."""
     distance = math.hypot(target_x, target_y)
     if not math.isfinite(distance) or distance <= radius:
         return None
@@ -110,7 +124,16 @@ def aim_sidearm(target_x, target_y, radius, flight_time):
     # 向き 0 なら落下位置は (L, -radius) なので、ずれの角度を足す.
     length = math.sqrt((distance - radius) * (distance + radius))
     direction = math.atan2(target_y, target_x) + math.atan2(radius, length)
-    return math.remainder(direction, math.tau), length / (radius * flight_time)
+    return math.remainder(direction, math.tau), length
+
+
+def aim_sidearm(target_x, target_y, radius, flight_time):
+    """離す位置から目標への接線を求め、落下時間から根元の角速度を出す."""
+    tangent = sidearm_tangent(target_x, target_y, radius)
+    if tangent is None:
+        return None
+    direction, length = tangent
+    return direction, length / (radius * flight_time)
 
 
 def make_entries(rows, position: str = 'final') -> list[TableEntry]:
