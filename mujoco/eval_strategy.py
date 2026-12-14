@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from envs.boccia_strategy import OPPONENTS, OBS_SIZE, BocciaStrategyEnv  # noqa: E402
+from envs.boccia_strategy import BALLS_PER_SIDE, OBS_SIZE, OPPONENTS, BocciaStrategyEnv  # noqa: E402
 
 
 def play(env, choose, games, seed):
@@ -35,24 +35,18 @@ def play(env, choose, games, seed):
 
 
 def load_policy(run_dir):
-    from gymnasium.wrappers import TransformObservation
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
     model = PPO.load(run_dir / 'model.zip', device='cpu')
-    obs_size = model.observation_space.shape[0]
+    if model.observation_space.shape != (OBS_SIZE,):
+        raise ValueError(f'作戦の観測の次元が合いません: {model.observation_space.shape[0]} 次元 '
+                         f'(必要 {OBS_SIZE} 次元)。{BALLS_PER_SIDE} 球ずつで学習した作戦を指定してください')
 
-    def make_env():
-        env = BocciaStrategyEnv()
-        if obs_size == OBS_SIZE - 1:
-            # 先攻の情報を足す前に学習した作戦は、元の観測で動かす.
-            return TransformObservation(env, lambda obs: obs[:-1], model.observation_space)
-        return env
-
-    norm = VecNormalize.load(run_dir / 'vecnormalize.pkl', DummyVecEnv([make_env]))
+    norm = VecNormalize.load(run_dir / 'vecnormalize.pkl', DummyVecEnv([BocciaStrategyEnv]))
     norm.training = False
 
     def choose(env, obs):
-        action, _ = model.predict(norm.normalize_obs(obs[:obs_size]), deterministic=True)
+        action, _ = model.predict(norm.normalize_obs(obs), deterministic=True)
         if model.action_space.shape == (2,):
             # 投げ方を選ぶ前の作戦は、上投げで評価する.
             action = np.insert(action, 0, -1.0)

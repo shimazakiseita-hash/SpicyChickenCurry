@@ -30,7 +30,7 @@ from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from envs.boccia_strategy import OPPONENTS, THROW_STYLES, BocciaStrategyEnv  # noqa: E402
+from envs.boccia_strategy import BALLS_PER_SIDE, OBS_SIZE, OPPONENTS, THROW_STYLES, BocciaStrategyEnv  # noqa: E402
 
 RUNS_DIR = Path(__file__).resolve().parent / 'runs'
 
@@ -74,7 +74,8 @@ def main():
             text=True, stderr=subprocess.DEVNULL).strip()
     except (OSError, subprocess.CalledProcessError):
         commit = None
-    config = {**vars(args), 'git_commit': commit, 'throw_styles': THROW_STYLES}
+    config = {**vars(args), 'git_commit': commit, 'throw_styles': THROW_STYLES,
+              'balls_per_team': BALLS_PER_SIDE, 'obs_size': OBS_SIZE}
     (run_dir / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
     torch.set_num_threads(2)
 
@@ -87,7 +88,7 @@ def main():
 
     model = PPO(
         'MlpPolicy', env,
-        # 1 試合は 3 ステップ (ロボットの 3 球) と短いので、割引はほとんどしない
+        # 1 試合はロボットの球数ぶんのステップ と短いので、割引はほとんどしない
         n_steps=512, batch_size=1024, n_epochs=10,
         learning_rate=3e-4, gamma=0.99, gae_lambda=0.95, ent_coef=0.0,
         policy_kwargs=dict(net_arch=dict(pi=[128, 128], vf=[128, 128])),

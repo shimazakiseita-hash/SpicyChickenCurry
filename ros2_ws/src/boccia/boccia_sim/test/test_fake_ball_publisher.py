@@ -17,14 +17,15 @@ def test_default_scenario():
     scenario = yaml.safe_load(SCENARIO.read_text())
     balls = scenario_to_balls(scenario, ball_diameter=0.043, jack_diameter=0.04)
 
-    assert [b.type for b in balls] == [Ball.TYPE_JACK, Ball.TYPE_RED, Ball.TYPE_RED, Ball.TYPE_RED]
-    assert [b.id for b in balls] == [1, 2, 3, 4]
+    assert [b.type for b in balls] == [Ball.TYPE_JACK] + [Ball.TYPE_RED] * 6   # 2026-12-14: 6 球ずつ
+    assert [b.id for b in balls] == [1, 2, 3, 4, 5, 6, 7]
     assert balls[0].diameter == pytest.approx(0.04)
     assert balls[1].diameter == pytest.approx(0.043)
     assert balls[0].position.x == pytest.approx(1.10)   # 2026-12-07: コートを 0.6〜1.5 m に
     assert balls[0].position.z == pytest.approx(-0.7125)
-    assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00])
-    assert all(b.position.y == pytest.approx(-0.35) for b in balls[1:])
+    # 置き場はアームの左後ろに 3 個 × 2 列 (2026-12-14)
+    assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00] * 2)
+    assert [b.position.y for b in balls[1:]] == pytest.approx([0.28] * 3 + [0.43] * 3)
     assert all(b.position.z == pytest.approx(0.0375) for b in balls[1:])
     assert all(b.confidence == 1.0 for b in balls)
 

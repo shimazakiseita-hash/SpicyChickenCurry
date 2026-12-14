@@ -8,6 +8,9 @@
 frame_id: base_link
 balls:
   - {type: jack, x: 1.100, y: 0.05, z: -0.7125}
-  - {type: red,  x: -0.20, y: -0.35, z: 0.0375}
-  - {type: red,  x: -0.10, y: -0.35, z: 0.0375}
-  - {type: red,  x: 0.00, y: -0.35, z: 0.0375}
+  - {type: red,  x: -0.20, y: 0.28, z: 0.0375}
+  - {type: red,  x: -0.10, y: 0.28, z: 0.0375}
+  - {type: red,  x: 0.00, y: 0.28, z: 0.0375}
+  - {type: red,  x: -0.20, y: 0.43, z: 0.0375}
+  - {type: red,  x: -0.10, y: 0.43, z: 0.0375}
+  - {type: red,  x: 0.00, y: 0.43, z: 0.0375}

@@ -56,9 +56,7 @@ class MatchNode(Node):
         policy_path = Path(get_package_share_directory('boccia_game')) / 'policies/strategy_v1.npz'
         for name, default in [
             ('court_config', ''),
-            ('robot_balls', 3),
             ('tie_tolerance', 0.015),    # 同じ距離として扱う差 [m]
-            ('human_balls', 3),          # 人が投げるボールの数
             ('robot_first', True),       # ロボットが先攻
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
@@ -79,6 +77,9 @@ class MatchNode(Node):
             raise RuntimeError('court_config パラメータに court.yaml のパスを指定してください')
         with open(path) as f:
             self.court = yaml.safe_load(f)
+        self.balls_per_team = self.court['balls_per_team']
+        self.declare_parameter('robot_balls', self.balls_per_team)
+        self.declare_parameter('human_balls', self.balls_per_team)
         c, a = self.court['court'], self.court['supply_area']
         self.court_rect = (c['origin']['x'], c['origin']['x'] + c['length'],
                            c['origin']['y'], c['origin']['y'] + c['width'])
@@ -91,7 +92,8 @@ class MatchNode(Node):
             raise ValueError('strategy には rule または learned を指定してください')
         self.strategy_policy = None
         if self.strategy == 'learned':
-            self.strategy_policy = load_policy(self.get_parameter('strategy_policy').value)
+            self.strategy_policy = load_policy(
+                self.get_parameter('strategy_policy').value, balls_per_side=self.balls_per_team)
 
         self.balls = None          # 最後に見たボール (BallArray)
         self.match = None
@@ -385,7 +387,8 @@ class MatchNode(Node):
         mode = self.get_parameter('style_mode').value
         if mode == 'rotate':   # 発表用: 投げるたびに throw_styles を順番に使う. 狙いもその投げ方の届く範囲から選ぶ
             order = self.get_parameter('throw_styles').value
-            mode = order[self.match['robot_throws'] % len(order)]
+            skip = self.match.get('rotate_skip', 0)   # 狙えない投げ方を飛ばした数
+            mode = order[(self.match['robot_throws'] + skip) % len(order)]
             rotate_reason = '発表用: 投げ方を順番に使います'
         else:
             rotate_reason = None
@@ -420,7 +423,8 @@ class MatchNode(Node):
             human_xys = [(b.position.x, b.position.y) for b in balls if b.type == self.human_type]
             obs = build_observation(
                 jack_xy, robot_xys, human_xys, self.robot_left, self.match['human_left'],
-                self.match['first'] == ROBOT, court_rect=self.court_rect)
+                self.match['first'] == ROBOT, court_rect=self.court_rect,
+                balls_per_side=self.balls_per_team)
             action = act(self.strategy_policy, obs)
             # 新しい方策は (投げ方, 狙い) を返す. 古い方策 (狙いだけ) なら、投げ方は規則で選ぶ
             learned_style = action[0] if isinstance(action, tuple) and isinstance(action[0], str) else None
@@ -446,6 +450,12 @@ class MatchNode(Node):
                          key=lambda p: (round(math.dist(p, jack_xy), 12), math.hypot(*p)),
                          default=None)
         if target is None:
+            if rotate_reason and self.match.get('rotate_skip', 0) < len(self.get_parameter('throw_styles').value) - 1:
+                # 発表用の順番で、この投げ方では狙える場所が無い → 次の投げ方にする
+                self.match['rotate_skip'] = self.match.get('rotate_skip', 0) + 1
+                self.get_logger().info(f'{mode} では狙える場所が無いので、次の投げ方にします')
+                self.robot_throw(balls, ball, jack, human_d)
+                return
             self.pause('ジャックのまわりに狙える場所がありません')
             return
         self.target = target

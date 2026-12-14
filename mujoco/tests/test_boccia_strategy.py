@@ -19,7 +19,7 @@ from envs.boccia_strategy import (  # noqa: E402
 
 def play(env, seed):
     obs, _ = env.reset(seed=seed)
-    assert obs.shape == (OBS_SIZE,)
+    assert obs.shape == (OBS_SIZE,) == (41,)
     assert env.observation_space.contains(obs)
     observations = [obs]
     rewards = []
@@ -33,13 +33,15 @@ def play(env, seed):
             assert reward == info['score']
             assert rewards[:-1] == [0.0] * (len(rewards) - 1)
             return observations, rewards, info
-    pytest.fail('ロボットが 3 球投げても試合が終わりませんでした')
+    pytest.fail(f'ロボットが {BALLS_PER_SIDE} 球投げても試合が終わりませんでした')
 
 
 @pytest.mark.parametrize('robot_first', [True, False])
 def test_observation_and_end(robot_first):
     env = BocciaStrategyEnv(robot_first=robot_first)
     observations, _, _ = play(env, seed=12)
+    assert len(observations) == BALLS_PER_SIDE + 1
+    assert env.left(RED) == env.left(BLUE) == 0
     assert all(obs[-1] == float(robot_first) for obs in observations)
 
 
@@ -140,7 +142,7 @@ def test_next_thrower_matches_ros(monkeypatch):
                           (0.94, 0.92), (0.92, 0.92)]:
             env.thrown = {RED: [], BLUE: []}
             balls = [ball(kinds[JACK], env.ball_pos(JACK)[:2])]
-            for team, i, x in [(RED, 1, red), (BLUE, 4, blue)]:
+            for team, i, x in [(RED, 1, red), (BLUE, 1 + BALLS_PER_SIDE, blue)]:
                 if x is not None:
                     env.set_ball(i, (x, 0.0, env.court['surface_z'] + radius))
                     env.thrown[team].append(i)
@@ -210,12 +212,14 @@ def test_exported_policy_matches_training(monkeypatch, tmp_path):
     model = PPO('MlpPolicy', norm, device='cpu', seed=42)
     env.first = 'human'
     jack = (1.10, 0.02)
-    robot = [(0.90, 0.04), (1.13, 0.02)]
+    robot = [(0.90, 0.04), (1.13, 0.02), (0.70, 0.0), (1.05, -0.15), (1.2, 0.2), (1.4, 0.2)]
     human = [(1.60, 0.01), (1.11, -0.05)]
     floor = env.court['surface_z']
     env.set_ball(JACK, (*jack, floor + env.court['jack_radius']))
-    env.thrown = {RED: [1, 2], BLUE: [4, 5]}
-    for i, xy in zip((1, 2, 4, 5), robot + human):
+    robot_ids = list(range(1, 1 + len(robot)))
+    human_ids = list(range(1 + BALLS_PER_SIDE, 1 + BALLS_PER_SIDE + len(human)))
+    env.thrown = {RED: robot_ids, BLUE: human_ids}
+    for i, xy in zip(robot_ids + human_ids, robot + human):
         env.set_ball(i, (*xy, floor + env.court['radius']))
 
     obs = strategy_policy.build_observation(jack, robot, human, env.left(RED), env.left(BLUE), False)

@@ -7,8 +7,8 @@ match_node (ros2_ws/src/boccia/boccia_game/boccia_game/match_node.py) が使う�
 ## コートとボール
 
 - コートは court.yaml の `court` の長方形 (今は 40 cm × 50 cm)。ボールの中心がこの中にあれば「コートの中」
-- ボールは直径 75 mm。ジャック (白) 1 個、ロボットの色 (court.yaml の `team_color`) と人の色が 3 個ずつ
-- ロボットのボールは `supply_area` (ボール置き場) に x 方向に 10 cm 間隔で並べる。置き場はコートの外 (コートと 1 cm 離れている)
+- ボールは直径 75 mm。ジャック (白) 1 個、ロボットの色 (court.yaml の `team_color`) と人の色が 6 個ずつ
+- ロボットのボールはコートの外の `supply_area` (ボール置き場) に 3 個ずつ 2 列に並べる。x 方向に 10 cm、y 方向に 15 cm 間隔を空ける
 
 ## 試合の流れ (1 エンド)
 

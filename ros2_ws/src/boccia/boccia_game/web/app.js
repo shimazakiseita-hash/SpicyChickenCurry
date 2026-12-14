@@ -8,10 +8,18 @@ const demo = new URLSearchParams(location.search).get("demo") === "1";
 const clock = new Intl.DateTimeFormat("ja-JP", { timeStyle: "medium", hourCycle: "h23" });
 const css = getComputedStyle(document.documentElement);
 const colors = Object.fromEntries(
-  ["red", "blue", "jack", "hall", "floor", "floor-grain", "tape", "ink", "magenta"]
+  ["red", "blue", "jack", "outside-floor", "table", "floor", "floor-grain", "tape", "ink", "magenta"]
     .map(name => [name, css.getPropertyValue("--" + name).trim()])
 );
 const ballColors = { 1: colors.jack, 2: colors.red, 3: colors.blue };
+const throwStyles = new Map([
+  ["overhand", ["上投げ", "M9 23C7 3 28 1 42 14m-8-1 8 1-3-7"]],
+  ["pendulum", ["下投げ", "M7 24C16 38 37 32 42 17m-7 4 7-4 2 8"]],
+  ["sidearm", ["サイドスロー", "M5 14C10 25 32 25 43 15m-8 1 8-1-3 7"]],
+  ["underhand", ["下投げ", "M7 24C16 38 37 32 42 17m-7 4 7-4 2 8"]],
+  ["roll", ["転がし"]],
+  ["auto", ["自動"]],
+]);
 
 let config;
 let state = { phase: "idle", message: "試合の状態を待っています" };
@@ -102,28 +110,14 @@ function render() {
   byId("status").textContent = state.message;
   byId("spinner").hidden = !["look", "throw", "settle"].includes(waiting);
   const reason = byId("reason");
-  const styleLabel = new Map([
-    ["overhand", "上投げ"], ["pendulum", "下投げ"], ["sidearm", "サイドスロー"],
-    ["underhand", "下投げ"], ["roll", "転がし"], ["auto", "自動"],
-  ]).get(state.throw_style);
-  let style = byId("throw-style");
-  if (!style) {
-    style = document.createElement("div");
-    style.id = "throw-style";
-    reason.before(style);
-  }
-  style.hidden = turn !== "robot" || !styleLabel;
-  if (style.hidden) {
-    style.replaceChildren();
-  } else {
-    const label = document.createElement("strong");
-    label.style.display = "block";
-    label.style.fontSize = "1.5rem";
-    label.textContent = styleLabel;
-    const detail = document.createElement("small");
-    detail.textContent = state.style_reason ?? "";
-    style.replaceChildren(label, detail);
-  }
+  const [styleLabel, trajectory] = throwStyles.get(state.throw_style) ?? [];
+  byId("throw-style").hidden = turn !== "robot" || !styleLabel;
+  byId("throw-label").textContent = styleLabel ?? "";
+  byId("throw-icon").hidden = !trajectory;
+  byId("throw-trajectory").setAttribute("d", trajectory ?? "");
+  const detail = byId("throw-detail");
+  detail.textContent = state.style_reason ?? "";
+  detail.hidden = !state.style_reason;
   reason.hidden = turn !== "robot" || !state.target_reason;
   reason.textContent = reason.hidden ? "" : "狙いの理由　" + state.target_reason;
   byId("pause").hidden = phase !== "paused";
@@ -248,7 +242,7 @@ function connect() {
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = ({ x, y }, [x0, x1, y0, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 const humanType = () => config.robot_color === "red" ? 3 : 2;
-const robotBaseRadius = .048;
+const tableEdge = .10;
 
 function ballPosition(ball, now) {
   if (motion.matches) return ball;
@@ -284,8 +278,8 @@ function setBalls(next) {
   });
 }
 
-function project({ x, y }) {
-  return { u: view.center - y * view.scale, v: view.base - x * view.scale };
+function project({ x, y }, { center, base, scale } = view) {
+  return { u: center - y * scale, v: base - x * scale };
 }
 
 function layoutCourt() {
@@ -302,17 +296,23 @@ function layoutCourt() {
   ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
   const [cx0, cx1, cy0, cy1] = config.court;
   const [sx0, sx1, sy0, sy1] = config.supply;
-  const margin = .03;
-  const x0 = Math.min(cx0, sx0, -robotBaseRadius) - margin;
-  const x1 = Math.max(cx1, sx1, robotBaseRadius) + margin;
-  const y0 = Math.min(cy0, sy0, -robotBaseRadius) - margin;
-  const y1 = Math.max(cy1, sy1, robotBaseRadius) + margin;
   const unit = height / 590.4;
-  const scale = Math.min(height / (x1 - x0), width / (y1 - y0));
+  const edge = height * .84;
+  const scale = Math.min(height * .80 / (cx1 - cx0), width * .90 / (cy1 - cy0));
+  const center = (width + (cy0 + cy1) * scale) / 2;
+  const base = edge - (edge - (cx1 - cx0) * scale) / 2 + cx0 * scale;
+
+  // コートの手前の床は短く描き、机の置き場は別の縮尺で描く.
+  const supplyScale = Math.min(height * .10 / (sx1 - sx0), width * .18 / (sy1 - sy0));
+  const supplyCenter = width * .73;
+  const supplyTop = edge + 8 * unit;
   view = {
-    width, height, unit, scale,
-    center: (width + (y0 + y1) * scale) / 2,
-    base: (height + (x0 + x1) * scale) / 2
+    width, height, unit, scale, center, base, edge,
+    supply: {
+      scale: supplyScale,
+      center: supplyCenter + (sy0 + sy1) * supplyScale / 2,
+      base: supplyTop + sx1 * supplyScale,
+    },
   };
 }
 
@@ -328,11 +328,13 @@ function circle(u, v, radius) {
   ctx.arc(u, v, radius, 0, 2 * Math.PI);
 }
 
-function rectangle([x0, x1, y0, y1], radius) {
-  const { u, v } = project({ x: x1, y: y1 });
+function rectangle([x0, x1, y0, y1], radius, projection = view) {
+  const { u, v } = project({ x: x1, y: y1 }, projection);
+  const w = (y1 - y0) * projection.scale;
+  const h = (x1 - x0) * projection.scale;
   ctx.beginPath();
-  ctx.roundRect(u, v, (y1 - y0) * view.scale, (x1 - x0) * view.scale, radius);
-  return { u, v, w: (y1 - y0) * view.scale, h: (x1 - x0) * view.scale };
+  ctx.roundRect(u, v, w, h, radius);
+  return { u, v, w, h };
 }
 
 function floor() {
@@ -368,23 +370,38 @@ function floor() {
   ctx.strokeStyle = colors.tape;
   ctx.lineWidth = .012 * scale;
   ctx.stroke();
-  const box = rectangle(config.supply, 4 * unit);
-  ctx.lineWidth = 2 * unit;
-  ctx.setLineDash([7 * unit, 6 * unit]);
-  ctx.stroke();
-  ctx.fillStyle = colors.ink;
-  ctx.font = "700 " + 15 * unit + "px " + css.getPropertyValue("--jp");
-  ctx.textAlign = "center";
-  ctx.fillText("置き場", box.u + box.w / 2, box.v + 23 * unit);
   ctx.restore();
 }
 
-function drawBall(ball, now, opacity = 1) {
-  const { scale, unit } = view;
-  const { u, v } = project(ball);
+function drawTable(positions, now) {
+  const { edge, width, height, unit, supply } = view;
+  ctx.save();
+  ctx.fillStyle = colors.table;
+  ctx.fillRect(0, edge, width, height - edge);
+  ctx.strokeStyle = colors.tape;
+  ctx.lineWidth = 2 * unit;
+  line({ u: 0, v: edge }, { u: width, v: edge });
+  const robot = project({ x: 0, y: 0 });
+  ctx.fillStyle = colors.ink;
+  ctx.font = "700 " + 16 * unit + "px " + css.getPropertyValue("--jp");
+  ctx.textAlign = "center";
+  ctx.fillText("机の端 (x = " + tableEdge.toFixed(2) + " m) → 床", width * .25, edge + 27 * unit);
+  ctx.fillText("↓ ロボット (机の上)", robot.u, edge + 63 * unit);
+  const box = rectangle(config.supply, 4 * unit, supply);
+  ctx.setLineDash([5 * unit, 4 * unit]);
+  ctx.stroke();
+  ctx.fillText("置き場", box.u + box.w / 2, box.v + box.h + 19 * unit);
+  for (const ball of positions) drawBall(ball, now, 1, supply);
+  ctx.restore();
+}
+
+function drawBall(ball, now, opacity = 1, projection = view) {
+  const { unit } = view;
+  const { scale } = projection;
+  const { u, v } = project(ball, projection);
   const r = (ball.type === 1 ? config.jack_radius : config.ball_radius) * scale;
   const t = motion.matches || ball.birth == null ? 1 : Math.min((now - ball.birth) / 400, 1);
-  const lift = (1 - t) * Math.abs(Math.cos(t * Math.PI * 2.4)) * 16 * unit;
+  const lift = (1 - t) * Math.abs(Math.cos(t * Math.PI * 2.4)) * Math.min(r, 16 * unit);
   const center = v - lift;
   ctx.save();
   ctx.globalAlpha = opacity;
@@ -463,70 +480,71 @@ function drawDistanceLabel({ text, u, v, type, closest }) {
   ctx.textBaseline = "alphabetic";
 }
 
-function drawRobot(aim, now) {
-  const { scale, unit } = view;
-  const base = project({ x: 0, y: 0 });
+function drawAim(aim, now) {
+  const { scale, unit, edge } = view;
+  const base = { ...project({ x: 0, y: 0 }), v: edge };
+  const d = Math.hypot(aim.x, aim.y) || 1;
+  const roll = Math.max(0, d - config.throw_roll) / d;
+  const land = project({ x: aim.x * roll, y: aim.y * roll });
+  const end = project(aim);
   ctx.save();
-  circle(base.u, base.v, robotBaseRadius * scale);
-  ctx.fillStyle = "#768590";
-  ctx.fill();
-  ctx.lineWidth = 2 * unit;
-  ctx.strokeStyle = "#aab8c2";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = colors.magenta;
+  ctx.fillStyle = colors.magenta;
+  ctx.lineWidth = 3 * unit;
+  ctx.setLineDash([2 * unit, 8 * unit]);
+  ctx.beginPath();
+  ctx.moveTo(base.u, base.v);
+  ctx.quadraticCurveTo((base.u + land.u) / 2 - 45 * unit, (base.v + land.v) / 2, land.u, land.v);
   ctx.stroke();
-  circle(base.u, base.v, .022 * scale);
-  ctx.fillStyle = "#414e58";
-  ctx.fill();
-  if (aim) {
-    const d = Math.hypot(aim.x, aim.y) || 1;
-    const arm = project({ x: aim.x / d * .068, y: aim.y / d * .068 });
-    const roll = Math.max(0, d - config.throw_roll) / d;
-    const land = project({ x: aim.x * roll, y: aim.y * roll });
-    const end = project(aim);
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#c2cbd0";
-    ctx.lineWidth = 7 * unit;
-    line(base, arm);
-    ctx.strokeStyle = colors.magenta;
-    ctx.fillStyle = colors.magenta;
-    ctx.lineWidth = 3 * unit;
-    ctx.setLineDash([2 * unit, 8 * unit]);
-    ctx.beginPath();
-    ctx.moveTo(base.u, base.v);
-    ctx.quadraticCurveTo((base.u + land.u) / 2 - 45 * unit, (base.v + land.v) / 2, land.u, land.v);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const angle = Math.atan2(end.v - land.v, end.u - land.u);
-    line(land, end);
-    ctx.beginPath();
-    ctx.moveTo(end.u, end.v);
-    for (const offset of [.5, -.5]) {
-      ctx.lineTo(end.u - 12 * unit * Math.cos(angle + offset), end.v - 12 * unit * Math.sin(angle + offset));
-    }
-    ctx.closePath();
-    ctx.fill();
-    const pulse = motion.matches ? 0 : (1 - Math.cos(now * Math.PI / 500)) / 2;
-    ctx.globalAlpha = 1 - pulse * .35;
-    circle(end.u, end.v, config.ball_radius * scale + pulse * 4 * unit);
-    ctx.stroke();
+  ctx.setLineDash([]);
+  const angle = Math.atan2(end.v - land.v, end.u - land.u);
+  line(land, end);
+  ctx.beginPath();
+  ctx.moveTo(end.u, end.v);
+  for (const offset of [.5, -.5]) {
+    ctx.lineTo(end.u - 12 * unit * Math.cos(angle + offset), end.v - 12 * unit * Math.sin(angle + offset));
   }
+  ctx.closePath();
+  ctx.fill();
+  const pulse = motion.matches ? 0 : (1 - Math.cos(now * Math.PI / 500)) / 2;
+  ctx.globalAlpha = 1 - pulse * .35;
+  circle(end.u, end.v, config.ball_radius * scale + pulse * 4 * unit);
+  ctx.stroke();
   ctx.restore();
 }
 
 function draw(now) {
   layoutCourt();
   if (view) {
-    ctx.fillStyle = colors.hall;
-    ctx.fillRect(0, 0, view.width, view.height);
+    const { width, edge } = view;
+    ctx.fillStyle = colors["outside-floor"];
+    ctx.fillRect(0, 0, width, edge);
     floor();
-    const positions = balls.map(ball => ({ ...ball, ...ballPosition(ball, now) }));
-    const labels = drawDistances(positions);
-    for (const ball of positions) drawBall(ball, now);
+    const floorBalls = [];
+    const supplyBalls = [];
+    for (const ball of balls) {
+      const inSupply = inside(ball, config.supply);
+      const position = ballPosition(ball, now);
+      // 置き場と床をまたぐときは、別の縮尺の間を動かさない.
+      const point = inSupply === inside(position, config.supply) ? position : ball;
+      (inSupply ? supplyBalls : floorBalls).push({ ...ball, ...point });
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, edge);
+    ctx.clip();
+    const labels = drawDistances(floorBalls);
+    for (const ball of floorBalls) drawBall(ball, now);
     const stateAim = Array.isArray(state.target) ? { x: state.target[0], y: state.target[1] } : null;
-    drawRobot(state.waiting_for === "throw" ? (stateAim ?? target) : null, now);
+    const aim = stateAim ?? target;
+    if (state.waiting_for === "throw" && aim) drawAim(aim, now);
     for (const label of labels) drawDistanceLabel(label);
     if (cursor && connected && inside(cursor, config.court)) {
       drawBall({ ...cursor, type: humanType() }, now, .55);
     }
+    ctx.restore();
+    drawTable(supplyBalls, now);
   }
   requestAnimationFrame(draw);
 }
@@ -550,8 +568,10 @@ function enablePlacement() {
   const pointAtPointer = event => {
     if (!view) return null;
     const rect = canvas.getBoundingClientRect();
+    const v = (event.clientY - rect.top) * view.height / rect.height;
+    if (v >= view.edge) return null;
     return {
-      x: (view.base - (event.clientY - rect.top) * view.height / rect.height) / view.scale,
+      x: (view.base - v) / view.scale,
       y: (view.center - (event.clientX - rect.left) * view.width / rect.width) / view.scale
     };
   };
@@ -577,11 +597,11 @@ function enablePlacement() {
 }
 
 const sampleBalls = [
-  { type: 1, x: .353, y: .025 },
-  { type: 2, x: .408, y: .0885 },
-  { type: 2, x: .247, y: .138 },
-  { type: 3, x: .409, y: -.093 },
-  { type: 3, x: .28, y: -.134 }
+  { type: 1, x: 1.05, y: .025 },
+  { type: 2, x: 1.14, y: .0885 },
+  { type: 2, x: .85, y: .138 },
+  { type: 3, x: 1.18, y: -.093 },
+  { type: 3, x: .92, y: -.134 }
 ];
 
 function showDemo(phase) {
@@ -600,7 +620,8 @@ function showDemo(phase) {
     setBalls([...sampleBalls, ...supplyBalls]);
     Object.assign(sample, {
       waiting_for: "throw", message: "ロボットがジャックの手前を狙っています",
-      target: [.264, -.013], target_reason: "ジャックの手前なら、青いボールを避けて近づけます。"
+      target: [.98, -.013], target_reason: "ジャックの手前なら、青いボールを避けて近づけます。",
+      throw_style: "pendulum", style_reason: "手前に落として、ジャックの近くまで転がします。"
     });
     demoTimer = setTimeout(() => showDemo("paused"), 5000);
   } else if (phase === "paused") {
@@ -609,7 +630,7 @@ function showDemo(phase) {
     sample.pause_reason = "一時停止　ボールの位置を確認してください";
     demoTimer = setTimeout(() => showDemo("finished"), 5000);
   } else {
-    const finalBalls = sampleBalls.map(ball => ball === sampleBalls[2] ? { ...ball, x: .326, y: .103 } : ball);
+    const finalBalls = sampleBalls.map(ball => ball === sampleBalls[2] ? { ...ball, x: 1.01, y: .103 } : ball);
     setBalls([...finalBalls, ...supplyBalls]);
     Object.assign(sample, { turn: null, points: 2, message: "試合終了。ロボットが 2 点取りました" });
     demoTimer = setTimeout(() => showDemo("running"), 5000);
@@ -620,7 +641,7 @@ function showDemo(phase) {
 async function start() {
   if (demo) {
     config = {
-      court: [.15, .55, -.25, .25], supply: [0, .35, -.45, -.26],
+      court: [.60, 1.50, -.50, .50], supply: [-.25, .05, -.45, -.25],
       ball_radius: .0375, jack_radius: .0375, robot_color: "red", throw_roll: .08,
       sim_place: true
     };

@@ -74,3 +74,23 @@ def test_match_result():
     assert match_result([JACK, ball(BLUE, 0.38, 0.0), ball(RED, 0.30, 0.0)], RED, BLUE, COURT) == (HUMAN, 1)
     # コートの外のボールは数えない
     assert match_result([JACK, ball(RED, 0.10, -0.30)], RED, BLUE, COURT) == (None, 0)
+
+
+def test_six_balls_per_team():
+    balls = [JACK]
+    remaining = {ROBOT: 6, HUMAN: 6}
+    last = None
+    # 赤の最も近い球を青が超せないので、青を使い切ってから赤が残りを投げる。
+    for expected in [ROBOT, *([HUMAN] * 6), *([ROBOT] * 5)]:
+        turn = nxt(balls, remaining[ROBOT], remaining[HUMAN], last=last)
+        assert turn == expected
+        remaining[turn] -= 1
+        if turn == ROBOT:
+            balls.append(ball(RED, 0.40, 0.02 + 0.01 * remaining[turn]))
+        else:
+            balls.append(ball(BLUE, 0.40, -0.10 - 0.01 * remaining[turn]))
+        last = turn
+
+    assert remaining == {ROBOT: 0, HUMAN: 0}
+    assert nxt(balls, 0, 0, last=last) is None
+    assert match_result(balls, RED, BLUE, COURT) == (ROBOT, 6)

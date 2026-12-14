@@ -9,12 +9,17 @@ import numpy as np
 import torch
 from stable_baselines3 import PPO
 
-from envs.boccia_strategy import ACTION_SIZE, MAX_OFFSET, OBS_SIZE, ROBOT_THROWS, STYLE_BOUNDS, THROW_STYLES
+from envs.boccia_strategy import (
+    ACTION_SIZE, BALLS_PER_SIDE, MAX_OFFSET, OBS_SIZE, ROBOT_THROWS, STYLE_BOUNDS, THROW_STYLES,
+)
 
 
 def export_strategy(run_dir, path):
     policy = PPO.load(run_dir / 'model.zip', device='cpu').policy
-    if policy.action_space.shape != (ACTION_SIZE,) or policy.observation_space.shape != (OBS_SIZE,):
+    if policy.observation_space.shape != (OBS_SIZE,):
+        raise ValueError(f'作戦の観測の次元が合いません: {policy.observation_space.shape[0]} 次元 '
+                         f'(必要 {OBS_SIZE} 次元)。{BALLS_PER_SIDE} 球ずつで学習した作戦を指定してください')
+    if policy.action_space.shape != (ACTION_SIZE,):
         raise ValueError('3 種類の投げ方で学習した作戦を指定してください')
     # 観測の正規化に使う値だけを読むので、環境は作らない.
     with (run_dir / 'vecnormalize.pkl').open('rb') as f:

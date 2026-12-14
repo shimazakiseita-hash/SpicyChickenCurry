@@ -3,29 +3,35 @@
 import numpy as np
 
 # 学習環境 (mujoco/envs/boccia_strategy.py) と同じ値.
-BALLS_PER_SIDE = 3
-OBS_SIZE = 23
+BALLS_PER_SIDE = 6
+OBS_SIZE = 5 + 2 * BALLS_PER_SIDE * 3
 MAX_OFFSET = 0.15
 LEGACY_REACH = (0.22, 0.54)
 COURT_RECT = (0.60, 1.50, -0.50, 0.50)
 
 
-def load_policy(path):
+def load_policy(path, *, balls_per_side=BALLS_PER_SIDE):
+    expected = 5 + 2 * balls_per_side * 3
     with np.load(path, allow_pickle=False) as data:
+        mean, var = data['obs_mean'], data['obs_var']
+        if mean.shape != (expected,) or var.shape != (expected,):
+            raise ValueError(f'作戦の観測の次元が合いません: {path} '
+                             f'(平均 {mean.size} 次元、分散 {var.size} 次元、必要 {expected} 次元)。'
+                             f'{balls_per_side} 球ずつで学習した作戦を指定してください')
         return dict(data)
 
 
 def build_observation(jack_xy, robot_xys, human_xys, robot_left, human_left, robot_first,
-                      *, court_rect=COURT_RECT):
+                      *, court_rect=COURT_RECT, balls_per_side=BALLS_PER_SIDE):
     """コートの中のボールをジャックに近い順に入れ、空いた欄を 0 で埋める."""
     jack = np.asarray(jack_xy, dtype=float)
-    obs = [*jack, robot_left / BALLS_PER_SIDE, human_left / BALLS_PER_SIDE]
+    obs = [*jack, robot_left / balls_per_side, human_left / balls_per_side]
     x0, x1, y0, y1 = court_rect
     for positions in (robot_xys, human_xys):
         rel = sorted((np.asarray((x, y), dtype=float) - jack
                       for x, y in positions if x0 <= x <= x1 and y0 <= y <= y1),
                      key=np.linalg.norm)
-        for k in range(BALLS_PER_SIDE):
+        for k in range(balls_per_side):
             obs += [*rel[k], 1.0] if k < len(rel) else [0.0, 0.0, 0.0]
     return np.array([*obs, float(robot_first)], dtype=np.float32)
 

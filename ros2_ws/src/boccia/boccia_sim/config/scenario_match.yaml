@@ -1,6 +1,6 @@
 # ロボット vs 人の試合 (match_node) を試すためのボール配置
 #
-# ジャックがコートに 1 個、ロボット (赤) のボール 3 個がボール置き場に x 方向に 10 cm 間隔で並んでいる。
+# ジャックがコートに 1 個、ロボット (赤) のボール 6 個がボール置き場に 3 個ずつ 2 列に並んでいる。
 # 人 (青) のボールは、match_gui の図をクリックして置く (Gazebo のとき)。
 #   ros2 launch boccia_bringup gazebo.launch.py scenario:=$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_match.yaml
 #   ros2 launch boccia_bringup match_gui.launch.py use_look:=false use_sim_time:=true
@@ -8,6 +8,9 @@
 frame_id: base_link
 balls:
   - {type: jack, x: 1.100, y: 0.00, z: -0.7125}
-  - {type: red,  x: -0.20, y: -0.35, z: 0.0375}
-  - {type: red,  x: -0.10, y: -0.35, z: 0.0375}
-  - {type: red,  x: 0.00, y: -0.35, z: 0.0375}
+  - {type: red,  x: -0.20, y: 0.28, z: 0.0375}
+  - {type: red,  x: -0.10, y: 0.28, z: 0.0375}
+  - {type: red,  x: 0.00, y: 0.28, z: 0.0375}
+  - {type: red,  x: -0.20, y: 0.43, z: 0.0375}
+  - {type: red,  x: -0.10, y: 0.43, z: 0.0375}
+  - {type: red,  x: 0.00, y: 0.43, z: 0.0375}

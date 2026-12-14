@@ -29,7 +29,8 @@ import yaml
 COURT_YAML = Path(__file__).resolve().parents[2] / 'ros2_ws/src/boccia/boccia_bringup/config/court.yaml'
 
 JACK, RED, BLUE = 0, 1, 2
-BALLS_PER_SIDE = 3
+with COURT_YAML.open() as f:
+    BALLS_PER_SIDE = yaml.safe_load(f)['balls_per_team']
 MAX_OFFSET = 0.15          # 行動の距離の最大 [m] (ジャックの中心から)
 THROW_STYLES = ('overhand', 'pendulum', 'sidearm')
 STYLE_BOUNDS = (-1 / 3, 1 / 3)
@@ -88,7 +89,7 @@ def load_court(path=COURT_YAML):
 
 
 def build_model(court, rolling_friction):
-    """床の平面と、置き場に並べたボール 7 個の MuJoCo モデル."""
+    """床の平面と、置き場に並べたジャックと両チームのボールの MuJoCo モデル."""
     r, rj, m = court['radius'], court['jack_radius'], court['mass']
     resistance = court.get('rolling_resistance', 0.02)
     floor_z = court['surface_z']
@@ -425,9 +426,10 @@ class BocciaStrategyEnv(gym.Env):
         return 'human', sum(d < rb for d in blue)
 
     def observation(self):
-        """[ジャック x, y, ロボットの残り, 人の残り, ロボットのボール 3 個 (ジャックからの dx, dy, ある/なし),
-            人のボール 3 個 (同じ), ロボットが先攻なら 1、後攻なら 0].
-            位置と残り球数は今までと同じ場所に入る. ボールはジャックに近い順. 無いところは 0."""
+        """ジャックの x, y、両チームの残り球の割合、ロボットと人の球、先攻の印の順.
+        両チームに BALLS_PER_SIDE 個分の欄を取り、ジャックに近い順に (dx, dy, 1) を入れる.
+        空いた欄は 0 で埋める. ロボットが先攻なら最後は 1、後攻なら 0.
+        """
         jack = self.ball_pos(0)[:2]
         obs = [jack[0], jack[1], self.left(RED) / BALLS_PER_SIDE, self.left(BLUE) / BALLS_PER_SIDE]
         for team in (RED, BLUE):

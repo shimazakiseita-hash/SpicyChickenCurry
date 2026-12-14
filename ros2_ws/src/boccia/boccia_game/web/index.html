@@ -35,6 +35,16 @@
       </section>
       <section class="panel" aria-label="試合の操作">
         <div class="status" role="status"><span id="spinner" class="spinner" hidden></span><span id="status">試合の状態を待っています</span></div>
+        <div id="throw-style" class="throw-style" hidden>
+          <div class="throw-style-heading">
+            <svg id="throw-icon" viewBox="0 0 48 40" aria-hidden="true" hidden>
+              <path class="throw-arm" d="M8 35h15m-8 0 3-12 8-6"></path>
+              <path id="throw-trajectory"></path>
+            </svg>
+            <strong id="throw-label"></strong>
+          </div>
+          <p id="throw-detail" hidden></p>
+        </div>
         <p class="reason" id="reason" hidden></p>
         <div class="actions">
           <button id="primary" class="primary" disabled><span id="primary-label">試合を始める</span><kbd>Space</kbd></button>
