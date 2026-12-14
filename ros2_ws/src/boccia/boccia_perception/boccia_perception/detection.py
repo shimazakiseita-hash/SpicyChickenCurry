@@ -7,6 +7,10 @@ ROS ノード (ball_detector_node.py) から呼ばれる. ROS を起動しなく
   1. find_blobs:     色 (HSV) の範囲でボールの候補 (画像上の円) を探す
   2. surface_depth:  候補の中心付近の深度 [m] を測る (ボールの表面までの距離)
   3. ball_center:    深度とカメラの内部パラメータから、ボールの中心の 3 次元位置 (カメラ座標系) を出す
+
+手首のカメラのように近くから見ると、深度が測れないことが多い (D415 は 0.3 m より近いと読めない).
+そのときは 2, 3 の代わりに ball_on_plane を使う. ボールは必ず台の上にあるので、視線とボールの中心の
+高さの平面との交点が、ボールの中心になる.
 """
 
 from dataclasses import dataclass
@@ -47,7 +51,10 @@ def find_blobs(bgr_image: np.ndarray, hsv_ranges: dict, min_radius_px: float,
         for contour in contours:
             (u, v), radius = cv2.minEnclosingCircle(contour)
             score = cv2.contourArea(contour) / (np.pi * radius * radius)
-            if score >= min_score and min_radius_px <= radius <= max_radius_px:
+            #変更前
+            #if score >= min_score and min_radius_px <= radius <= max_radius_px:
+            #変更後
+            if score >= min_score and check_circularity(contour) and min_radius_px <= radius <= max_radius_px:
                 blobs.append(Blob(kind, float(u), float(v), float(radius), float(min(score, 1.0))))
             else:
                 # 円らしくない: 同じ色のボールがくっついて 1 つの領域になっているかもしれないので、分けてみる
@@ -102,6 +109,25 @@ def surface_depth(depth_image: np.ndarray, u: float, v: float, radius_px: float,
     return float(np.median(values)) * depth_scale
 
 
+def ball_on_plane(u: float, v: float, plane_z: float, fx: float, fy: float, cx: float, cy: float,
+                  rotation: np.ndarray, camera_position: np.ndarray) -> np.ndarray | None:
+    """画素 (u, v) を通る視線と、高さ plane_z の水平面の交点 (base_link) [m].
+
+    rotation, camera_position: base_link から見たカメラ (optical) の向き (3×3) と位置.
+    視線が平面に向かっていなければ None.
+    """
+    direction = rotation @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+    if direction[2] >= -1e-6:
+        return None
+    return camera_position + direction * (plane_z - camera_position[2]) / direction[2]
+
+
+def expected_radius_px(ball_position: np.ndarray, radius: float, fx: float,
+                       camera_position: np.ndarray) -> float:
+    """位置 ball_position にある半径 radius のボールが、画像の上で何画素の半径に見えるか."""
+    return float(fx * radius / np.linalg.norm(ball_position - camera_position))
+
+
 def ball_center(u: float, v: float, depth: float, radius: float,
                 fx: float, fy: float, cx: float, cy: float) -> np.ndarray:
     """ボールの中心の位置 (カメラの optical 座標系: z 前・x 右・y 下) [m].
@@ -113,3 +139,15 @@ def ball_center(u: float, v: float, depth: float, radius: float,
     unit = ray / np.linalg.norm(ray)
     surface_distance = depth / unit[2]                       # 視線に沿った、表面までの距離
     return unit * (surface_distance + radius)
+
+# detection.py に追加する真円度チェック関数
+def check_circularity(contour, min_circ: float = 0.65) -> bool:
+    area = cv2.contourArea(contour)
+    perim = cv2.arcLength(contour, True)
+    return perim > 0 and (4.0 * np.pi * area / (perim * perim)) >= min_circ
+
+# detection.py に追加する実測直径の計算関数
+def estimate_diameter(radius_px: float, surface_d: float, ball_r: float, fx: float) -> float:
+    center_dist = surface_d + ball_r
+    return float(2.0 * radius_px * center_dist / fx)
+

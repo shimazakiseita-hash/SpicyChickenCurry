@@ -1,16 +1,7 @@
-"""固定カメラのカラー・深度画像からボールを検出し、base_link 座標で出すノード.
+"""固定・手首カメラのカラー・深度画像からボールを検出し、base_link 座標で出すノード."""
 
-入力:  color_topic / depth_topic (カラーに位置合わせ済みの深度) / camera_info_topic
-出力:  /boccia/balls (boccia_interfaces/BallArray, header.frame_id = target_frame)
-
-処理の流れ:
-  1. 3 つのトピックを時刻で揃えて受け取る (message_filters)
-  2. 色でボール候補を探す (detection.find_blobs)
-  3. 深度から 3 次元位置を求める (カメラ座標系)
-  4. TF でカメラ座標系 → target_frame (base_link) に変換
-  5. 台の上のボールの高さに無いものを捨てて、BallArray として出す
-"""
-
+import cv2
+import numpy as np
 import rclpy
 import yaml
 from boccia_interfaces.msg import Ball, BallArray
@@ -24,6 +15,16 @@ from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from boccia_perception import detection
+
+
+def transform_to_matrix(tf):
+    """TransformStamped → (回転行列 3×3, 位置)."""
+    q, t = tf.transform.rotation, tf.transform.translation
+    x, y, z, w = q.x, q.y, q.z, q.w
+    rotation = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    return rotation, np.array([t.x, t.y, t.z])
 
 
 class BallDetectorNode(Node):
@@ -42,8 +43,10 @@ class BallDetectorNode(Node):
         self.declare_parameter('min_depth', 0.2)
         self.declare_parameter('max_depth', 2.0)
         self.declare_parameter('max_height_error', 0.03)
-        # boccia_bringup/config/court.yaml のパス (ボールの直径を読む. launch ファイルから渡す)
+        self.declare_parameter('position_method', 'hybrid')
+        self.declare_parameter('max_size_error', 0.35)
         self.declare_parameter('court_config', '')
+        self.declare_parameter('publish_debug', True)
 
         court_config = self.get_parameter('court_config').value
         if not court_config:
@@ -62,6 +65,7 @@ class BallDetectorNode(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
         self.balls_pub = self.create_publisher(BallArray, '/boccia/balls', 10)
+        self.debug_pub = self.create_publisher(Image, '/boccia/debug_image', 10)
         subs = [
             Subscriber(self, Image, self.get_parameter('color_topic').value),
             Subscriber(self, Image, self.get_parameter('depth_topic').value),
@@ -79,10 +83,11 @@ class BallDetectorNode(Node):
     def on_images(self, color_msg: Image, depth_msg: Image, info_msg: CameraInfo):
         color = self.bridge.imgmsg_to_cv2(color_msg, 'bgr8')
         depth = self.bridge.imgmsg_to_cv2(depth_msg, 'passthrough')
-        # RealSense は 16UC1 [mm]、Gazebo のカメラは 32FC1 [m]
         depth_scale = 1.0 if depth_msg.encoding == '32FC1' else 0.001
         fx, fy, cx, cy = info_msg.k[0], info_msg.k[4], info_msg.k[2], info_msg.k[5]
-        # 画像のゆがみ (レンズの歪み) は補正していない. RealSense のカラー画像は歪みがほぼ 0
+        mode = self.get_parameter('position_method').value
+        publish_debug = self.get_parameter('publish_debug').value
+        vis = color.copy() if publish_debug else None
 
         try:
             tf = self.tf_buffer.lookup_transform(self.target_frame, color_msg.header.frame_id, Time())
@@ -98,24 +103,55 @@ class BallDetectorNode(Node):
         out.header.stamp = color_msg.header.stamp
         out.header.frame_id = self.target_frame
         min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
+        rotation, camera_position = transform_to_matrix(tf)
+        max_size_error = self.get_parameter('max_size_error').value
+
         for blob in blobs:
-            d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px, depth_scale)
-            if d is None or not min_depth <= d <= max_depth:
-                continue   # 深度が取れない・範囲外 (測定エラー) は捨てる
             radius = self.radius[blob.kind]
-            p = detection.ball_center(blob.u, blob.v, d, radius, fx, fy, cx, cy)
-            point = PointStamped()
-            point.header = color_msg.header
-            point.point.x, point.point.y, point.point.z = map(float, p)
             ball = Ball()
             ball.type = self.types[blob.kind]
-            ball.position = do_transform_point(point, tf).point
-            if abs(ball.position.z - (self.surface_z + radius)) > self.get_parameter('max_height_error').value:
-                continue   # 台の上に無い (ロボットの部品や、持ち上げたボール)
-            ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
             ball.confidence = blob.score
-            out.balls.append(ball)
+
+            d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px, depth_scale)
+            valid_d = d is not None and min_depth <= d <= max_depth
+            use_depth = (mode == 'depth') or (mode == 'hybrid' and valid_d)
+
+            accepted = False
+            if use_depth:
+                if valid_d:
+                    p = detection.ball_center(blob.u, blob.v, d, radius, fx, fy, cx, cy)
+                    point = PointStamped()
+                    point.header = color_msg.header
+                    point.point.x, point.point.y, point.point.z = map(float, p)
+                    ball.position = do_transform_point(point, tf).point
+                    if abs(ball.position.z - (self.surface_z + radius)) <= self.get_parameter('max_height_error').value:
+                        ball.diameter = detection.estimate_diameter(blob.radius_px, d, radius, fx)
+                        accepted = True
+            else:
+                p = detection.ball_on_plane(blob.u, blob.v, self.surface_z + radius, fx, fy, cx, cy,
+                                            rotation, camera_position)
+                if p is not None:
+                    expected = detection.expected_radius_px(p, radius, fx, camera_position)
+                    if abs(blob.radius_px / expected - 1.0) <= max_size_error:
+                        ball.position.x, ball.position.y, ball.position.z = map(float, p)
+                        ball.diameter = 2.0 * radius
+                        accepted = True
+
+            if accepted:
+                out.balls.append(ball)
+                if publish_debug:
+                    cv2.circle(vis, (int(blob.u), int(blob.v)), int(blob.radius_px), (0, 255, 0), 2)
+                    label = f'{blob.kind} ({ball.position.x:.2f},{ball.position.y:.2f})'
+                    cv2.putText(vis, label, (int(blob.u - blob.radius_px), int(blob.v - blob.radius_px - 5)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1)
+            elif publish_debug:
+                cv2.circle(vis, (int(blob.u), int(blob.v)), int(blob.radius_px), (0, 0, 255), 2)
+
         self.balls_pub.publish(out)
+        if publish_debug:
+            debug_msg = self.bridge.cv2_to_imgmsg(vis, 'bgr8')
+            debug_msg.header = color_msg.header
+            self.debug_pub.publish(debug_msg)
 
 
 def main():
