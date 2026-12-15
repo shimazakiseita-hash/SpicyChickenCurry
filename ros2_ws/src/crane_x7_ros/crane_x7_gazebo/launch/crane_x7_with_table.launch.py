@@ -158,23 +158,6 @@ def generate_launch_description():
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
         ],
     )
-    move_ball_server = Node(
-        package='boccia_manipulation',
-         executable='move_ball_server',
-        output='screen',
-        parameters=[moveit_params],
-    )
-    spawn_balls = Node(
-        package='boccia_sim',
-        executable='gazebo_ball_spawner',
-        output='screen',
-        parameters=[{
-            'use_sim_time': True,
-            'scenario': '/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_sim/config/scenario_default.yaml',
-            'court_config': '/home/fukuisakuya/SpicyChickenCurry/ros2_ws/src/boccia/boccia_bringup/config/court.yaml',
-            'world': 'default',
-        }],
-    )
     return LaunchDescription(
         [
             declare_world,
@@ -186,8 +169,6 @@ def generate_launch_description():
             spawn_joint_state_controller,
             spawn_arm_controller,
             spawn_gripper_controller,
-            bridge,
-            move_ball_server,
-            spawn_balls,
+            bridge
         ]
     )

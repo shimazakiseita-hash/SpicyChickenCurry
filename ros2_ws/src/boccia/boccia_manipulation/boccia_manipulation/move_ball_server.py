@@ -118,7 +118,7 @@ class MoveBallServer(Node):
 
             ('approach_height', 0.13),
             ('grasp_height', 0.08),  # 互換性のため残す（新しい把持高さ計算では使用しない）
-            ('gripper_base_height', 0.07),
+            ('gripper_base_height', 0.1),
             ('lift_height', 0.08),
 
             ('gripper_open', 0.9),
@@ -378,6 +378,9 @@ class MoveBallServer(Node):
             scene.current_state.update()
 
     def attach_ball(self, name, position, diameter, attach=True):
+        self.get_logger().info(
+        f'attach_ball: name={name}, position={position}, attach={attach}'
+        )
         aco = AttachedCollisionObject()
         aco.link_name = self.p['ee_link']
         aco.touch_links = GRIPPER_LINKS
@@ -405,14 +408,33 @@ class MoveBallServer(Node):
         else:
             aco.object.operation = CollisionObject.REMOVE
 
-        with self.moveit.get_planning_scene_monitor().read_write() as scene:
-            scene.process_attached_collision_object(aco)
-            scene.current_state.update()
+                    # planning_frame から ee_link への変換を取得
+            with self.moveit.get_planning_scene_monitor().read_only() as scene:
+                state = scene.current_state
+                state.update()
+                ee_transform = state.get_global_link_transform(
+                    self.p['ee_link']
+                )
 
-        self.attached = name if attach else None
+            # ボールのワールド座標
+            ball_position = np.array([
+                position.x,
+                position.y,
+                position.z,
+            ])
 
-        if not attach:
-            self.set_ball(name, None, 0.0, add=False)
+            # ee_link 基準の相対座標に変換
+            relative_position = ee_transform[:3, :3].T @ (
+                ball_position - ee_transform[:3, 3]
+            )
+
+            pose = PoseStamped().pose
+            pose.position.x = float(relative_position[0])
+            pose.position.y = float(relative_position[1])
+            pose.position.z = float(relative_position[2])
+            pose.orientation.w = 1.0
+
+            aco.object.primitive_poses.append(pose)
 
     def clear_balls(self, names):
         if self.attached is not None:
