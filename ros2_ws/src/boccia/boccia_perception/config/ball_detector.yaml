@@ -54,3 +54,4 @@ ball_detector:
     # (ロボットの赤い部品や、手に持って持ち上げたボールを、台の上のボールと間違えないため)
     max_height_error: 0.03
     extra_surfaces: [0.0]   # 床のほかにボールが乗る面: 机の上の置き場 (z = 0)
+    # camera_roll_correction_deg: 手首のカメラの取り付けの補正 [度]。Gazebo は 0、実機は real.launch.py で 180 を渡す

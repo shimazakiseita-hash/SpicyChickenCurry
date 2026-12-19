@@ -84,6 +84,7 @@ class BallDetectorNode(Node):
         self.supply_rect = (a['x_min'], a['x_max'], a['y_min'], a['y_max']) if a else None
         # 置き場 (机の上) に置くのはロボットの色のボールだけ
         self.robot_type = Ball.TYPE_RED if court.get('team_color', 'red') == 'red' else Ball.TYPE_BLUE
+        self.declare_parameter('camera_roll_correction_deg', 0.0)   # カメラの光軸のまわりの取り付けの補正 [度]
         self.declare_parameter('use_regions', True)
         # 白いジャックは、まわりの面より盛り上がっているものだけ採る (白い床のタイル・反射・継ぎ目を落とす). 0 で無効
         self.declare_parameter('jack_min_bump', 0.03)
@@ -141,6 +142,12 @@ class BallDetectorNode(Node):
         out.header.frame_id = self.target_frame
         min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
         rotation, camera_position = transform_to_matrix(tf)
+        # 手首のカメラの取り付けの向きの補正 (カメラの光軸のまわりの回転). 実機の手首のカメラは、URDF の想定に対して
+        # 上下逆さまに付いている (2026-12-19、床に置いた 3 個の位置から確かめた) ので 180 度
+        roll = np.radians(self.get_parameter('camera_roll_correction_deg').value)
+        if roll:
+            c, s = np.cos(roll), np.sin(roll)
+            rotation = rotation @ np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
         max_size_error = self.get_parameter('max_size_error').value
         max_height_error = self.get_parameter('max_height_error').value
         reasons = []   # debug: 捨てた理由

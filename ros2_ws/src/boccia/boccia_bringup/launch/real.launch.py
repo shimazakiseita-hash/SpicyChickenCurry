@@ -42,7 +42,10 @@ def generate_launch_description():
              condition=UnlessCondition(fake),
              output='screen',
              parameters=[os.path.join(perception, 'config', 'ball_detector.yaml'),
-                         {'court_config': os.path.join(bringup, 'config', 'court.yaml')}]),
+                         {'court_config': os.path.join(bringup, 'config', 'court.yaml'),
+                          # 実機の手首のカメラは、URDF の想定に対して上下逆さま (光軸のまわりに 180 度) に付いている
+                          # (2026-12-19、位置の分かったボール 3 個で確かめた)
+                          'camera_roll_correction_deg': 180.0}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(bringup, 'launch', 'core.launch.py')),
             launch_arguments={'with_arm': LaunchConfiguration('with_arm'),
