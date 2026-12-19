@@ -24,8 +24,8 @@ def test_default_scenario():
     assert balls[0].position.x == pytest.approx(1.10)   # 2026-12-07: コートを 0.6〜1.5 m に
     assert balls[0].position.z == pytest.approx(-0.6825)   # 2026-12-19: 机 72 cm
     # 置き場はアームの左後ろに 3 個 × 2 列 (2026-12-14)
-    assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00] * 2)
-    assert [b.position.y for b in balls[1:]] == pytest.approx([0.28] * 3 + [0.43] * 3)
+    assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00, -0.14, -0.05, 0.04])   # 2026-12-20: 後ろの列を届く位置へ
+    assert [b.position.y for b in balls[1:]] == pytest.approx([0.28] * 3 + [0.40] * 3)
     assert all(b.position.z == pytest.approx(0.0375) for b in balls[1:])
     assert all(b.confidence == 1.0 for b in balls)
 
