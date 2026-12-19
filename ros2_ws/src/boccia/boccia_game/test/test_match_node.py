@@ -28,6 +28,7 @@ class FakeMatch(MatchNode):
             'robot_first': True, 'robot_balls': 6, 'human_balls': 6,
             'look_timeout': 60.0, 'throw_goal_timeout': 10.0, 'throw_result_timeout': 120.0,
             'jack_standoff': 0.085, 'game_clearance': 0.085, 'throw_roll': 0.45,
+            'ensure_all_styles': True, 'settle_time': 1.0,
             'style_near_threshold': 0.95,
         }
         self.phase = 'idle'
@@ -145,6 +146,36 @@ def test_last_resort_stays_in_reach():
     x, y, _ = choose_game_target_always(*args, (0.7, 0.8))
     assert (x, y) == (0.8, 0.0)
     assert choose_game_target_always(*args, (0.2, 0.4)) is None
+
+
+@pytest.mark.parametrize('ensure, throws, expected', [
+    (True, 5, 'pendulum'),
+    (False, 5, 'overhand'),
+    (True, 4, 'overhand'),
+])
+def test_auto_unused_style(match, ensure, throws, expected):
+    write_table(Path(match.params['throw_table']), [
+        entry('overhand', 1.0), entry('overhand', 1.4, 2.0),
+        entry('pendulum', 0.7), entry('pendulum', 0.9, 2.0),
+    ])
+    match.params['ensure_all_styles'] = ensure
+    assert match.start().success
+    match.look_reply.set_result(Trigger.Response(success=True))
+    match.clear_timer()
+    match.match.update(robot_throws=throws, used_styles={'overhand'})
+    ball = Ball(diameter=0.075)
+    jack = Ball(type=Ball.TYPE_JACK, position=Point(x=1.2))
+    match.robot_throw([ball, jack], ball, jack, float('inf'))
+    goal, = match.goals
+    assert match.throw_style == expected
+    assert targeting.aim(match.throw_entries, goal.target.x, goal.target.y, (expected,))
+    if expected == 'pendulum':
+        assert match.style_reason == 'まだ見せていない投げ方: ジャックの手前にふわっと置く下投げ'
+    assert match.match['used_styles'] == {'overhand'}
+    result = Future()
+    result.set_result(SimpleNamespace(result=ThrowBall.Result(success=True)))
+    match.on_throw_done(result)
+    assert match.match['used_styles'] == {'overhand', expected}
 
 
 def test_rotate_skips_unreachable_style_on_later_turn(match):

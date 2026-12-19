@@ -47,6 +47,11 @@ THROW_STYLES = ('overhand', 'pendulum', 'sidearm')
 STYLES = {'auto': ThrowBall.Goal.STYLE_AUTO, 'overhand': ThrowBall.Goal.STYLE_OVERHAND,
           'underhand': ThrowBall.Goal.STYLE_UNDERHAND, 'pendulum': ThrowBall.Goal.STYLE_PENDULUM,
           'sidearm': ThrowBall.Goal.STYLE_SIDEARM, 'roll': ThrowBall.Goal.STYLE_ROLL}
+STYLE_DESCRIPTIONS = {
+    'pendulum': 'ジャックの手前にふわっと置く下投げ',
+    'sidearm': '横から回り込むサイドスロー',
+    'overhand': '遠くまで届く上投げ',
+}
 NAMES = {ROBOT: 'ロボット', HUMAN: '人'}
 
 
@@ -84,6 +89,7 @@ class MatchNode(Node):
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
             ('throw_styles', list(THROW_STYLES)),
             ('style_mode', 'auto'),   # auto (状況で選ぶ) / rotate (順番に使う、発表用) / overhand / pendulum / sidearm
+            ('ensure_all_styles', True),
             ('style_near_threshold', 0.95),
             ('throw_table', 'throw_table.yaml'),
             ('look_timeout', 60.0),
@@ -217,7 +223,7 @@ class MatchNode(Node):
                 return response
             first = ROBOT if self.get_parameter('robot_first').value else HUMAN
             self.match = {'human_left': self.get_parameter('human_balls').value, 'last': None,
-                          'first': first, 'robot_throws': 0,
+                          'first': first, 'robot_throws': 0, 'used_styles': set(),
                           'robot_balls': self.get_parameter('robot_balls').value}
             self.match_id += 1
             self.phase = 'running'
@@ -523,6 +529,17 @@ class MatchNode(Node):
         else:
             style = styles[0]
             reason = '発表用: 投げ方を順番に使います' if mode == 'rotate' else '設定で投げ方を指定しました'
+        if mode == 'auto' and self.get_parameter('ensure_all_styles').value:
+            unused = [s for s in self.style_order
+                      if self.throw_ranges.get(s) and s not in self.match['used_styles']]
+            if len(unused) >= self.robot_left and style not in unused:
+                for candidate in unused:
+                    choice = self.pick_target(balls, jack_xy, (candidate,))
+                    if choice is not None:
+                        target, fallback, learned, _ = choice
+                        style = candidate
+                        reason = 'まだ見せていない投げ方: ' + STYLE_DESCRIPTIONS[style]
+                        break
         self.send_throw(balls, ball, jack_xy, human_d, target, fallback, learned, style, reason)
 
     def pick_target(self, balls, jack_xy, styles):
@@ -648,6 +665,7 @@ class MatchNode(Node):
             where = '指を開いた後' if result.released else '指を開く前'
             self.pause(f'投げられませんでした ({where}): {result.message}', can_count_throw=True)
             return
+        self.match['used_styles'].add(self.throw_style)
         self.count_robot_throw()
         self.waiting_for = 'settle'
         self.publish_state()
