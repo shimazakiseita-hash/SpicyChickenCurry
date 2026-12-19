@@ -3,29 +3,32 @@
 入力:  color_topic / depth_topic (カラーに位置合わせ済みの深度) / camera_info_topic
 出力:  /boccia/balls (boccia_interfaces/BallArray, header.frame_id = target_frame)
 
+       /boccia/debug_image (sensor_msgs/Image, bgr8) に採った候補を緑、捨てた候補を赤で描く.
+       publish_debug が true で購読者がいるときだけ出す.
+
 処理の流れ:
   1. 3 つのトピックを時刻で揃えて受け取る (message_filters)
   2. 色でボール候補を探す (detection.find_blobs)
   3. ボールの位置を求める (position_method)
        plane: 視線とボールの中心の高さの平面の交点. 深度を使わない. 手首のカメラはこちら
        depth: 深度から 3 次元位置を求めて、TF で target_frame に変換する. 固定カメラはこちらでもよい
+       hybrid: 深度が取れないときや高さが合わないときは、大きさも確かめて plane に切り替える
   4. ボールらしくないものを捨てる
        plane: 画像の上の大きさが、その位置のボールの大きさと大きく違うもの
        depth: 台の上のボールの高さに無いもの
   5. BallArray として出す
 """
 
+import cv2
 import numpy as np
 import rclpy
 import yaml
 from boccia_interfaces.msg import Ball, BallArray
 from cv_bridge import CvBridge
-from geometry_msgs.msg import PointStamped
 from message_filters import ApproximateTimeSynchronizer, Subscriber
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
-from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from boccia_perception import detection
@@ -54,6 +57,8 @@ class BallDetectorNode(Node):
             self.declare_parameter(f'{kind}_hsv_high', [179, 255, 255])
         self.declare_parameter('min_radius_px', 5.0)
         self.declare_parameter('max_radius_px', 80.0)
+        self.declare_parameter('min_circularity', 0.0)
+        self.declare_parameter('publish_debug', True)
         self.declare_parameter('min_depth', 0.2)
         self.declare_parameter('max_depth', 2.0)
         self.declare_parameter('max_height_error', 0.03)
@@ -81,6 +86,7 @@ class BallDetectorNode(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
         self.balls_pub = self.create_publisher(BallArray, '/boccia/balls', 10)
+        self.debug_pub = self.create_publisher(Image, '/boccia/debug_image', 10)
         subs = [
             Subscriber(self, Image, self.get_parameter('color_topic').value),
             Subscriber(self, Image, self.get_parameter('depth_topic').value),
@@ -91,9 +97,7 @@ class BallDetectorNode(Node):
         self.get_logger().info('ボール検出ノードを起動しました')
 
     def hsv_ranges(self):
-        get = self.get_parameter
-        pair = lambda k: (get(f'{k}_hsv_low').value, get(f'{k}_hsv_high').value)  # noqa: E731
-        return {'jack': [pair('jack')], 'red': [pair('red'), pair('red2')], 'blue': [pair('blue')]}
+        return detection.hsv_ranges(lambda name: self.get_parameter(name).value)
 
     def on_images(self, color_msg: Image, depth_msg: Image, info_msg: CameraInfo):
         color = self.bridge.imgmsg_to_cv2(color_msg, 'bgr8')
@@ -101,7 +105,7 @@ class BallDetectorNode(Node):
         # RealSense は 16UC1 [mm]、Gazebo のカメラは 32FC1 [m]
         depth_scale = 1.0 if depth_msg.encoding == '32FC1' else 0.001
         fx, fy, cx, cy = info_msg.k[0], info_msg.k[4], info_msg.k[2], info_msg.k[5]
-        use_plane = self.get_parameter('position_method').value == 'plane'
+        method = self.get_parameter('position_method').value
         # 画像のゆがみ (レンズの歪み) は補正していない. RealSense のカラー画像は歪みがほぼ 0
 
         try:
@@ -112,7 +116,11 @@ class BallDetectorNode(Node):
 
         blobs = detection.find_blobs(
             color, self.hsv_ranges(),
-            self.get_parameter('min_radius_px').value, self.get_parameter('max_radius_px').value)
+            self.get_parameter('min_radius_px').value, self.get_parameter('max_radius_px').value,
+            min_circularity=self.get_parameter('min_circularity').value)
+        debug = None
+        if self.get_parameter('publish_debug').value and self.debug_pub.get_subscription_count() > 0:
+            debug = color.copy()
 
         out = BallArray()
         out.header.stamp = color_msg.header.stamp
@@ -120,35 +128,39 @@ class BallDetectorNode(Node):
         min_depth, max_depth = self.get_parameter('min_depth').value, self.get_parameter('max_depth').value
         rotation, camera_position = transform_to_matrix(tf)
         max_size_error = self.get_parameter('max_size_error').value
+        max_height_error = self.get_parameter('max_height_error').value
         for blob in blobs:
-            radius = self.radius[blob.kind]
+            d = None
+            if method != 'plane':
+                d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px, depth_scale)
+            result = detection.ball_position(
+                blob, method, d, self.radius[blob.kind], self.surface_z, fx, fy, cx, cy,
+                rotation, camera_position, min_depth=min_depth, max_depth=max_depth,
+                max_height_error=max_height_error, max_size_error=max_size_error)
+            if debug is not None:
+                u, v, r = round(blob.u), round(blob.v), round(blob.radius_px)
+                color_bgr = (0, 0, 255) if result is None else (0, 255, 0)
+                cv2.circle(debug, (u, v), r, color_bgr, 2)
+                if result is not None:
+                    x, y, z = result[0]
+                    label = f'{blob.kind} ({x:.2f}, {y:.2f}, {z:.2f}) m'
+                    font = cv2.FONT_HERSHEY_SIMPLEX
+                    width = cv2.getTextSize(label, font, 0.45, 1)[0][0]
+                    origin = (max(0, min(u - r, debug.shape[1] - width)), max(15, v - r - 5))
+                    cv2.putText(debug, label, origin, font, 0.45, color_bgr, 1, cv2.LINE_AA)
+            if result is None:
+                continue
             ball = Ball()
             ball.type = self.types[blob.kind]
             ball.confidence = blob.score
-            if use_plane:
-                p = detection.ball_on_plane(blob.u, blob.v, self.surface_z + radius, fx, fy, cx, cy,
-                                            rotation, camera_position)
-                if p is None:
-                    continue
-                expected = detection.expected_radius_px(p, radius, fx, camera_position)
-                if abs(blob.radius_px / expected - 1.0) > max_size_error:
-                    continue   # ボールの大きさではない (台の模様、ボールではない赤い物など)
-                ball.position.x, ball.position.y, ball.position.z = map(float, p)
-                ball.diameter = 2.0 * radius
-            else:
-                d = detection.surface_depth(depth, blob.u, blob.v, blob.radius_px, depth_scale)
-                if d is None or not min_depth <= d <= max_depth:
-                    continue   # 深度が取れない・範囲外 (測定エラー) は捨てる
-                p = detection.ball_center(blob.u, blob.v, d, radius, fx, fy, cx, cy)
-                point = PointStamped()
-                point.header = color_msg.header
-                point.point.x, point.point.y, point.point.z = map(float, p)
-                ball.position = do_transform_point(point, tf).point
-                if abs(ball.position.z - (self.surface_z + radius)) > self.get_parameter('max_height_error').value:
-                    continue   # 台の上に無い (ロボットの部品や、持ち上げたボール)
-                ball.diameter = float(2 * blob.radius_px * d / fx)   # 画像上の大きさから見積もった直径
+            p, ball.diameter = result
+            ball.position.x, ball.position.y, ball.position.z = map(float, p)
             out.balls.append(ball)
         self.balls_pub.publish(out)
+        if debug is not None:
+            msg = self.bridge.cv2_to_imgmsg(debug, 'bgr8')
+            msg.header = color_msg.header
+            self.debug_pub.publish(msg)
 
 
 def main():

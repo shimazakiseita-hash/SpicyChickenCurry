@@ -11,6 +11,7 @@ ROS ノード (ball_detector_node.py) から呼ばれる. ROS を起動しなく
 手首のカメラのように近くから見ると、深度が測れないことが多い (D415 は 0.3 m より近いと読めない).
 そのときは 2, 3 の代わりに ball_on_plane を使う. ボールは必ず台の上にあるので、視線とボールの中心の
 高さの平面との交点が、ボールの中心になる.
+hybrid では深度が取れないときや、中心の高さが合わないときにこの方法に切り替える.
 """
 
 from dataclasses import dataclass
@@ -30,10 +31,28 @@ class Blob:
     score: float       # 円らしさ 0〜1 (領域の面積 / 外接円の面積)
 
 
+def hsv_ranges(get) -> dict:
+    """設定から色ごとの範囲を作る. 赤の 2 つの範囲はまとめる."""
+    def pair(kind):
+        return get(f'{kind}_hsv_low'), get(f'{kind}_hsv_high')
+
+    return {'jack': [pair('jack')], 'red': [pair('red'), pair('red2')], 'blue': [pair('blue')]}
+
+
+def hsv_mask(hsv: np.ndarray, ranges: list) -> np.ndarray:
+    """どれかの範囲に入る画素を白にする."""
+    mask = np.zeros(hsv.shape[:2], np.uint8)
+    for low, high in ranges:
+        mask |= cv2.inRange(hsv, np.array(low, np.uint8), np.array(high, np.uint8))
+    return mask
+
+
 def find_blobs(bgr_image: np.ndarray, hsv_ranges: dict, min_radius_px: float,
-               max_radius_px: float, min_score: float = 0.6) -> list[Blob]:
+               max_radius_px: float, min_score: float = 0.6,
+               min_circularity: float = 0.0) -> list[Blob]:
     """色の範囲でボール候補を探す.
 
+    min_circularity: 真円度 (4π × 面積 / 周囲の長さの 2 乗) の下限. 0 なら使わない.
     hsv_ranges: {'jack': [(low, high)], 'red': [(low, high), (low2, high2)], 'blue': [...]}
                 (赤は色相が 0 付近と 179 付近にまたがるので 2 つの範囲の OR にする)
     """
@@ -41,21 +60,27 @@ def find_blobs(bgr_image: np.ndarray, hsv_ranges: dict, min_radius_px: float,
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     blobs = []
     for kind, ranges in hsv_ranges.items():
-        mask = np.zeros(hsv.shape[:2], np.uint8)
-        for low, high in ranges:
-            mask |= cv2.inRange(hsv, np.array(low, np.uint8), np.array(high, np.uint8))
+        mask = hsv_mask(hsv, ranges)
         # 小さなノイズを消し (OPEN)、ボールの中の小さな穴を埋める (CLOSE)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             (u, v), radius = cv2.minEnclosingCircle(contour)
-            score = cv2.contourArea(contour) / (np.pi * radius * radius)
-            if score >= min_score and min_radius_px <= radius <= max_radius_px:
+            area = cv2.contourArea(contour)
+            score = area / (np.pi * radius * radius)
+            round_enough = True
+            if min_circularity > 0:
+                perimeter = cv2.arcLength(contour, True)
+                round_enough = perimeter > 0 and 4 * np.pi * area / perimeter ** 2 >= min_circularity
+            if round_enough and score >= min_score and min_radius_px <= radius <= max_radius_px:
                 blobs.append(Blob(kind, float(u), float(v), float(radius), float(min(score, 1.0))))
             else:
                 # 円らしくない: 同じ色のボールがくっついて 1 つの領域になっているかもしれないので、分けてみる
-                blobs += split_touching(mask, contour, kind, min_radius_px, max_radius_px)
+                parts = split_touching(mask, contour, kind, min_radius_px, max_radius_px)
+                # 真円度が低く、山が 1 つしかなければ、細長い領域をそのまま拾わない.
+                if round_enough or len(parts) >= 2:
+                    blobs += parts
     return blobs
 
 
@@ -136,3 +161,37 @@ def ball_center(u: float, v: float, depth: float, radius: float,
     unit = ray / np.linalg.norm(ray)
     surface_distance = depth / unit[2]                       # 視線に沿った、表面までの距離
     return unit * (surface_distance + radius)
+
+
+def estimate_diameter(radius_px: float, depth: float, radius: float, fx: float) -> float:
+    """画像上の大きさから見積もった直径 [m]. 表面までの深度に半径を足して中心までの距離にする."""
+    return float(2 * radius_px * (depth + radius) / fx)
+
+
+def ball_position(blob: Blob, method: str, depth: float | None, radius: float, surface_z: float,
+                  fx: float, fy: float, cx: float, cy: float,
+                  rotation: np.ndarray, camera_position: np.ndarray, *,
+                  min_depth: float, max_depth: float, max_height_error: float,
+                  max_size_error: float) -> tuple[np.ndarray, float] | None:
+    """ボールの中心の位置と直径 [m] を返す. ボールらしくなければ None.
+
+    hybrid は深度を先に試し、高さが合わなければ plane と同じように大きさを確かめる.
+    """
+    plane_z = surface_z + radius
+    if method in ('depth', 'hybrid'):
+        if depth is not None and min_depth <= depth <= max_depth:
+            center = ball_center(blob.u, blob.v, depth, radius, fx, fy, cx, cy)
+            p = rotation @ center + camera_position
+            if abs(p[2] - plane_z) <= max_height_error:
+                return p, estimate_diameter(blob.radius_px, depth, radius, fx)
+            # 台の上に無い (ロボットの部品や、持ち上げたボール)
+        if method == 'depth':
+            return None   # 深度が取れない・範囲外 (測定エラー) は捨てる
+
+    p = ball_on_plane(blob.u, blob.v, plane_z, fx, fy, cx, cy, rotation, camera_position)
+    if p is None:
+        return None
+    expected = expected_radius_px(p, radius, fx, camera_position)
+    if abs(blob.radius_px / expected - 1.0) > max_size_error:
+        return None   # ボールの大きさではない (台の模様、ボールではない赤い物など)
+    return p, 2.0 * radius

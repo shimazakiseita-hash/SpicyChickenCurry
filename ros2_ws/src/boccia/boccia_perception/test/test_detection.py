@@ -6,6 +6,7 @@ ROS を起動せずに動く. カメラの位置は camera_extrinsics.yaml の�
 
 import numpy as np
 import pytest
+from boccia_perception import detection
 from boccia_perception.detection import (ball_center, ball_on_plane, expected_radius_px, find_blobs,
                                          surface_depth)
 from boccia_sim.render import CAMERA_LINK_FROM_OPTICAL, Camera, RenderBall, render
@@ -108,3 +109,44 @@ def test_ball_on_plane_finds_center_from_tilted_camera():
 
 def test_ball_on_plane_looking_up_is_none():
     assert ball_on_plane(320, 240, 0.0, 610, 610, 320, 240, np.eye(3), np.zeros(3)) is None
+
+
+def test_estimate_diameter_uses_center_distance():
+    assert detection.estimate_diameter(18, 0.97, RADIUS, 600) == pytest.approx(0.06)
+
+
+def position(method, depth, radius_px=18):
+    # 真下を向いたカメラから、台の上のボールの中心までちょうど 1 m とする.
+    blob = detection.Blob('red', 320, 240, radius_px, 1.0)
+    return detection.ball_position(
+        blob, method, depth, RADIUS, 0.0, 600, 600, 320, 240,
+        np.diag([1, -1, -1]), np.array([0.2, 0.1, 1.03]),
+        min_depth=0.2, max_depth=2.0, max_height_error=0.03, max_size_error=0.35)
+
+
+@pytest.mark.parametrize('method', ['depth', 'hybrid'])
+def test_valid_depth_takes_priority(method):
+    p, diameter = position(method, 0.96)
+    assert p == pytest.approx([0.2, 0.1, 0.04])
+    assert diameter == pytest.approx(0.0594)
+
+
+@pytest.mark.parametrize('method, depth', [('plane', 0.96), ('hybrid', None),
+                                           ('hybrid', 0.5), ('hybrid', 2.1)])
+def test_plane_and_hybrid_check_size(method, depth):
+    p, diameter = position(method, depth)
+    assert p == pytest.approx([0.2, 0.1, RADIUS])
+    assert diameter == pytest.approx(2 * RADIUS)
+    assert position(method, depth, radius_px=40) is None
+
+
+@pytest.mark.parametrize('depth', [None, 0.5, 2.1])
+def test_depth_does_not_fall_back_to_plane(depth):
+    assert position('depth', depth) is None
+
+
+def test_circularity_rejects_long_rectangle():
+    image = np.zeros((100, 160, 3), np.uint8)
+    image[40:60, 20:140] = (0, 0, 255)
+    assert find_blobs(image, HSV_RANGES, 5, 80, min_score=0.0)
+    assert not find_blobs(image, HSV_RANGES, 5, 80, min_score=0.0, min_circularity=0.65)
