@@ -13,10 +13,10 @@
     </plugin>
     <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Sun</uri></include>
 
-    <!-- base_link は Gazebo の z = 1.015 m。床の上面はそこから 0.75 m 下。 -->
+    <!-- base_link は Gazebo の z = 1.015 m。床の上面はそこから 0.72 m 下 (2026-12-19: 実物の机の高さ 72 cm)。 -->
     <model name="boccia_floor">
       <static>true</static>
-      <pose>1.20 0 0.24 0 0 0</pose>
+      <pose>1.20 0 0.27 0 0 0</pose>
       <link name="floor">
         <collision name="surface">
           <geometry><box><size>3.60 3.00 0.05</size></box></geometry>
@@ -32,14 +32,14 @@
     <!-- 机の前端は x = 0.10 m、上面は base_link と同じ高さ。 -->
     <model name="boccia_table">
       <static>true</static>
-      <pose>-0.25 0 0.64 0 0 0</pose>
+      <pose>-0.25 0 0.655 0 0 0</pose>
       <link name="table">
         <collision name="surface">
-          <geometry><box><size>0.70 1.20 0.75</size></box></geometry>
+          <geometry><box><size>0.70 1.20 0.72</size></box></geometry>
           <surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface>
         </collision>
         <visual name="surface">
-          <geometry><box><size>0.70 1.20 0.75</size></box></geometry>
+          <geometry><box><size>0.70 1.20 0.72</size></box></geometry>
           <material><ambient>0.65 0.50 0.34 1</ambient><diffuse>0.65 0.50 0.34 1</diffuse></material>
         </visual>
       </link>

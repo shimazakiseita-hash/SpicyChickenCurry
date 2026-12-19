@@ -8,7 +8,7 @@
 出力: /boccia/balls (BallArray, base_link 座標. パラメータ topic で変えられる)
 
 対象は gazebo_ball_spawner が置いたモデル (名前が boccia_ball_<番号>_<種類>).
-コートの面 (court.yaml の surface_z。机の上のアームと床のコートなら -0.75) より 10 cm 以上低いボールは、
+コートの面 (court.yaml の surface_z。机の上のアームと床のコートなら -0.72) より 10 cm 以上低いボールは、
 ワールドの外に落ちたものとして出さない.
 """
 

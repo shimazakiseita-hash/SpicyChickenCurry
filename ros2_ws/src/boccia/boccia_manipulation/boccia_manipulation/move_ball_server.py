@@ -119,7 +119,6 @@ JOINT_LIMIT_MARGIN = 0.02
 # 閉じた指先は手先リンクから最大 84 mm 下に出る
 FINGER_TIP_DEPTH = 0.084
 TABLE_FRONT_X = 0.10
-PENDULUM_FLOOR_Z = -0.75
 
 
 class MotionError(Exception):
@@ -1009,7 +1008,7 @@ class MoveBallServer(Node):
         # 通常の計画では机の上面を 15 mm 下げている. 振りでは本当の高さで確かめる
         table_scene = PlanningScene(model)
         top = p['table_surface_z']
-        height = max(top - PENDULUM_FLOOR_Z, 0.1)
+        height = max(top - self.court['court']['surface_z'], 0.1)   # 机の上面から床まで (court.yaml)
         self.set_box('boccia_swing_table', (TABLE_FRONT_X - 0.35, 0.0, top - height / 2),
                      (0.70, 1.20, height), scene=table_scene)
         balls = [(np.array([b.position.x, b.position.y, b.position.z]),
@@ -1057,7 +1056,7 @@ class MoveBallServer(Node):
         eps = 1e-4
         pos = self.ball_center(direction, tilt)
         vel = (self.ball_center(direction, tilt + (eps if pendulum else -eps)) - pos) / eps * speed
-        surface = PENDULUM_FLOOR_Z if pendulum else self.court['court']['surface_z']
+        surface = self.court['court']['surface_z']   # 床 (court.yaml)。下投げも同じ床に落ちる
         return predict_landing(pos, vel, (diameter or self.court['ball']['diameter']) / 2, surface)
 
     def now_s(self):
@@ -1430,7 +1429,7 @@ class MoveBallServer(Node):
             check_swing_result(done)
             swing_started = False
             result.predicted_landing.x, result.predicted_landing.y = predicted
-            surface = PENDULUM_FLOOR_Z if pendulum else self.court['court']['surface_z']
+            surface = self.court['court']['surface_z']   # 床 (court.yaml)。下投げも同じ床に落ちる
             result.predicted_landing.z = surface + diameter / 2
 
             if roll:

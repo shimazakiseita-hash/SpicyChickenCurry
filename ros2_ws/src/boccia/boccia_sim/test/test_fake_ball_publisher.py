@@ -22,7 +22,7 @@ def test_default_scenario():
     assert balls[0].diameter == pytest.approx(0.04)
     assert balls[1].diameter == pytest.approx(0.043)
     assert balls[0].position.x == pytest.approx(1.10)   # 2026-12-07: コートを 0.6〜1.5 m に
-    assert balls[0].position.z == pytest.approx(-0.7125)
+    assert balls[0].position.z == pytest.approx(-0.6825)   # 2026-12-19: 机 72 cm
     # 置き場はアームの左後ろに 3 個 × 2 列 (2026-12-14)
     assert [b.position.x for b in balls[1:]] == pytest.approx([-0.20, -0.10, 0.00] * 2)
     assert [b.position.y for b in balls[1:]] == pytest.approx([0.28] * 3 + [0.43] * 3)
