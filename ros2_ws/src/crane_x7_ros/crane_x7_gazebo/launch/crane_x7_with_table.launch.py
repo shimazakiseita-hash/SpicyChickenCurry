@@ -42,7 +42,12 @@ def generate_launch_description():
         description='Gazebo world file (must contain a world named "default")',
     )
     world_file = LaunchConfiguration('world')
-    gui_config = os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config')
+    declare_gui_config = DeclareLaunchArgument(
+        'gui_config',
+        default_value=os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config'),
+        description='Gazebo GUI config file',
+    )
+    gui_config = LaunchConfiguration('gui_config')
     # -r オプションで起動時にシミュレーションをスタートしないと、コントローラが起動しない
     gz_sim = ExecuteProcess(
         cmd=['gz sim -r', world_file, '--gui-config', gui_config],
@@ -133,6 +138,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             declare_world,
+        declare_gui_config,
             SetParameter(name='use_sim_time', value=True),
             gz_sim,
             gz_sim_spawn_entity,

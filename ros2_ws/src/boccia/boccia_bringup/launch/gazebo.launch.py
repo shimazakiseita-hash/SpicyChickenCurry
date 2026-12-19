@@ -88,10 +88,14 @@ def launch_setup(context):
     with open(world, 'w') as f:
         f.write(sdf)
 
+    if LaunchConfiguration('clean_gui').perform(context).lower() == 'true':
+        gui_config = os.path.join(bringup, 'launch', 'gui_clean.config')   # 録画用: 3D の画面だけ
+    else:
+        gui_config = os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config')
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(
             get_package_share_directory('crane_x7_gazebo'), 'launch', 'crane_x7_with_table.launch.py')),
-        launch_arguments={'world': world}.items())
+        launch_arguments={'world': world, 'gui_config': gui_config}.items())
     spawner = Node(
         package='boccia_sim', executable='gazebo_ball_spawner', output='screen',
         parameters=[{'scenario': LaunchConfiguration('scenario'), 'court_config': court_config,
@@ -159,5 +163,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wide_table', default_value='auto', choices=['auto', 'true', 'false'],
             description='auto: 机と床 / true: 転がし用の広い台 / false: 元の台'),
+        DeclareLaunchArgument(
+            'clean_gui', default_value='false',
+            description='true: 録画・発表用に Gazebo の 3D の画面だけを出す (パネルやボタンを隠す)'),
         OpaqueFunction(function=launch_setup),
     ])
