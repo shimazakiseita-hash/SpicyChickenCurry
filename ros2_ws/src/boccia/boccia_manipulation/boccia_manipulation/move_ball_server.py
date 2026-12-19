@@ -291,8 +291,8 @@ class MoveBallServer(Node):
             ('velocity_scaling', 0.3), ('acceleration_scaling', 0.3),
             ('gripper_velocity_scaling', 0.1), ('push_velocity_scaling', 0.1),
             ('table_surface_z', 0.0),
-            # 机の前の端と奥の端 (base_link の x) [m]. 2026-12-19: 根元を机の前の端から 25 cm 内側に固定した
-            ('table_front_x', 0.25), ('table_back_x', -0.60), ('return_home', True), ('settle_time', 0.5),
+            # 机の前の端と奥の端 (base_link の x) [m]. 根元を机の前の端から 10 cm 内側に固定する
+            ('table_front_x', 0.10), ('table_back_x', -0.60), ('return_home', True), ('settle_time', 0.5),
             # 失敗したとき、ボールを離して home に戻るか (実機で手を離したくないときは false)
             ('recover_on_error', True),
             ('court_config', ''), ('keepout_height', 0.07),

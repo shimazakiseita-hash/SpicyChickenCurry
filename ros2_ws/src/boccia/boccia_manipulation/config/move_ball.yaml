@@ -58,9 +58,9 @@ move_ball_server:
 
     # 台の上面の高さ [m] (MoveIt に障害物として教える。court.yaml の surface_z と同じ値にする)
     table_surface_z: 0.0
-    # 机の前の端と奥の端 (base_link の x) [m]. 根元を机の前の端から 25 cm 内側に固定している (2026-12-19)
+    # 机の前の端と奥の端 (base_link の x) [m]. 根元を机の前の端から 10 cm 内側に固定する (2026-12-19 に決定)
     # 下投げで机の角に当たらないかの確認と、MoveIt の障害物 (机の箱) に使う
-    table_front_x: 0.25
+    table_front_x: 0.10
     table_back_x: -0.60
     # 動作が 1 つ終わるたびに待つ時間 [s] (実機のアームが落ち着くまで)
     settle_time: 0.0

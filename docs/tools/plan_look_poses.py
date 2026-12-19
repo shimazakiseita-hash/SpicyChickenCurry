@@ -115,7 +115,7 @@ def clear_of_surfaces(robot, transforms, floor_z):
             pose = transforms[link]
             lower = (corners @ pose[:, :3, :3].transpose(0, 2, 1)
                      + pose[:, None, :3, 3]).min(axis=1)
-        safe &= (lower[:, 2] > floor_z) & ((lower[:, 0] > 0.25) | (lower[:, 2] > 0))   # 机の前の端は x = 0.25 (2026-12-19)
+        safe &= (lower[:, 2] > floor_z) & ((lower[:, 0] > 0.10) | (lower[:, 2] > 0))   # 机の前の端は x = 0.10 (move_ball.yaml の table_front_x)
     return safe
 
 
