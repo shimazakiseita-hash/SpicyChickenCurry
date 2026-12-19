@@ -67,13 +67,14 @@ class HsvChecker(Node):
 
     def check_yaml_threshold(self, h: int, s: int, v: int) -> str:
         # ball_detector.yaml の現行値との照合
-        if 85 <= h <= 115 and 25 <= s <= 50 and 180 <= v <= 255:
+        if 0 <= h <= 179 and 0 <= s <= 45 and 170 <= v <= 255:
             return 'Jack (白)'
         if (0 <= h <= 10 or 170 <= h <= 179) and 120 <= s <= 255 and 70 <= v <= 255:
             return 'Red (赤)'
         if 100 <= h <= 130 and 120 <= s <= 255 and 50 <= v <= 255:
             return 'Blue (青)'
         return 'None (範囲外)'
+    #ここにある値を手動でball_detector.yamlに入れます
 
 
 def main(args=None):
