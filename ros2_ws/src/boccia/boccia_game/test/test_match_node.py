@@ -151,7 +151,7 @@ def test_last_resort_stays_in_reach():
 @pytest.mark.parametrize('ensure, throws, expected', [
     (True, 5, 'pendulum'),
     (False, 5, 'overhand'),
-    (True, 4, 'overhand'),
+    (True, 1, 'pendulum'),
 ])
 def test_auto_unused_style(match, ensure, throws, expected):
     write_table(Path(match.params['throw_table']), [
@@ -176,6 +176,28 @@ def test_auto_unused_style(match, ensure, throws, expected):
     result.set_result(SimpleNamespace(result=ThrowBall.Result(success=True)))
     match.on_throw_done(result)
     assert match.match['used_styles'] == {'overhand', expected}
+
+
+def test_auto_first_three_throws(match):
+    write_table(Path(match.params['throw_table']), [
+        entry('overhand', 1.0), entry('overhand', 1.4, 2.0),
+        entry('sidearm', 0.6), entry('sidearm', 0.8, 2.0),
+        entry('pendulum', 0.7), entry('pendulum', 0.9, 2.0),
+    ])
+    match.params['throw_styles'] = ['sidearm', 'pendulum', 'overhand']
+    assert match.start().success
+    match.look_reply.set_result(Trigger.Response(success=True))
+    ball = Ball(diameter=0.075)
+    jack = Ball(type=Ball.TYPE_JACK, position=Point(x=1.2))
+    for expected in ('overhand', 'pendulum', 'sidearm', 'overhand'):
+        match.clear_timer()
+        match.robot_throw([ball, jack], ball, jack, float('inf'))
+        assert match.throw_style == expected
+        if expected == 'overhand':
+            assert match.style_reason == '遠いので上投げ'
+        result = Future()
+        result.set_result(SimpleNamespace(result=ThrowBall.Result(success=True)))
+        match.on_throw_done(result)
 
 
 def test_rotate_skips_unreachable_style_on_later_turn(match):

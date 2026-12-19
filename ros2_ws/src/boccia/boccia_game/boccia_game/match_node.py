@@ -514,14 +514,18 @@ class MatchNode(Node):
             style: (math.hypot(*target),) * 2 for style in styles
             if targeting.aim(self.throw_entries, *target, (style,)) is not None
         }
+
+        def choose(aim, reachable):
+            others = [(b.position.x, b.position.y) for b in balls if b is not ball and b is not jack]
+            return choose_style(
+                aim, jack_xy, others, reachable, self.court_rect,
+                near_threshold=self.get_parameter('style_near_threshold').value,
+                ball_diameter=ball.diameter or self.court['ball']['diameter'])
+
         if learned_style in valid_styles:
             style, reason = learned_style, '学習した作戦が選んだ投げ方'
         elif mode == 'auto':
-            others = [(b.position.x, b.position.y) for b in balls if b is not ball and b is not jack]
-            style, reason = choose_style(
-                target, jack_xy, others, valid_styles, self.court_rect,
-                near_threshold=self.get_parameter('style_near_threshold').value,
-                ball_diameter=ball.diameter or self.court['ball']['diameter'])
+            style, reason = choose(target, valid_styles)
             if style is None:
                 preferred = self.get_parameter('throw_style').value
                 style = preferred if preferred in valid_styles else next(iter(valid_styles))
@@ -532,14 +536,24 @@ class MatchNode(Node):
         if mode == 'auto' and self.get_parameter('ensure_all_styles').value:
             unused = [s for s in self.style_order
                       if self.throw_ranges.get(s) and s not in self.match['used_styles']]
-            if len(unused) >= self.robot_left and style not in unused:
+            if unused and style not in unused:
+                choices = {}
                 for candidate in unused:
                     choice = self.pick_target(balls, jack_xy, (candidate,))
                     if choice is not None:
-                        target, fallback, learned, _ = choice
-                        style = candidate
-                        reason = 'まだ見せていない投げ方: ' + STYLE_DESCRIPTIONS[style]
-                        break
+                        choices[candidate] = choice
+                if choices:
+                    style = next(iter(choices))
+                    for candidate in ('sidearm', 'pendulum', 'overhand'):
+                        if candidate not in choices:
+                            continue
+                        aim = choices[candidate][0]
+                        selected, _ = choose(aim, {candidate: (math.hypot(*aim),) * 2})
+                        if selected == candidate:
+                            style = candidate
+                            break
+                    target, fallback, learned, _ = choices[style]
+                    reason = 'まだ見せていない投げ方: ' + STYLE_DESCRIPTIONS[style]
         self.send_throw(balls, ball, jack_xy, human_d, target, fallback, learned, style, reason)
 
     def pick_target(self, balls, jack_xy, styles):
