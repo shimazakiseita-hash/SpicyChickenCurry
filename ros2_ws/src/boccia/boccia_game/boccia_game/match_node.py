@@ -80,6 +80,7 @@ class MatchNode(Node):
             ('tie_tolerance', 0.015),    # 同じ距離として扱う差 [m]
             ('robot_first', True),       # ロボットが先攻
             ('use_look', True),          # 手首のカメラ: 毎回 /boccia/look で見に行く
+            ('use_supply_slots', True),  # 置き場のボールは court.yaml の supply_slots から順に取る (カメラで探さない)
             ('throw_style', 'overhand'), # 実機では下投げで肘が過負荷になったので、上投げにしている
             ('throw_styles', list(THROW_STYLES)),
             ('style_mode', 'auto'),   # auto (状況で選ぶ) / rotate (順番に使う、発表用) / overhand / pendulum / sidearm
@@ -411,11 +412,25 @@ class MatchNode(Node):
         if not inside_rect(jack.position.x, jack.position.y, self.court_rect):
             self.pause('ジャックがコートの外です。ジャックをコートの中央に戻して再開')
             return
-        available = unplayed_balls(balls, self.robot_type, self.supply_rect,
-                                   self.get_parameter('pick_max_reach').value)
-        visible_count = sum(b.type == self.robot_type
-                            and inside_rect(b.position.x, b.position.y, self.supply_rect)
-                            for b in balls)
+        slots = self.court.get('supply_slots') if self.get_parameter('use_supply_slots').value else None
+        if slots:
+            # 置き場のボールは決まった位置から順に取る. カメラで見えた置き場のボールは使わず、まだ投げていない位置のボールに置き換える
+            def slot_ball(x, y):
+                b = Ball(type=self.robot_type, confidence=1.0)
+                b.position.x, b.position.y, b.position.z = float(x), float(y), self.court['ball']['diameter'] / 2
+                b.diameter = self.court['ball']['diameter']
+                return b
+            remaining = [slot_ball(x, y) for x, y in slots[self.match['robot_throws']:self.match['robot_balls']]]
+            balls = [b for b in balls if not (b.type == self.robot_type
+                                              and inside_rect(b.position.x, b.position.y, self.supply_rect))] + remaining
+            available = remaining[:1]
+            visible_count = len(remaining)
+        else:
+            available = unplayed_balls(balls, self.robot_type, self.supply_rect,
+                                       self.get_parameter('pick_max_reach').value)
+            visible_count = sum(b.type == self.robot_type
+                                and inside_rect(b.position.x, b.position.y, self.supply_rect)
+                                for b in balls)
         robot_left = self.robot_left
         if visible_count != robot_left:
             self.get_logger().warning(
