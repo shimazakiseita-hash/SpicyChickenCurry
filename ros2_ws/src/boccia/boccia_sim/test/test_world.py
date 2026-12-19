@@ -51,7 +51,7 @@ def test_table_and_floor_fit_court_config():
     tl, tw, th = map(float, table.findtext('link/collision/geometry/box/size').split())
     fl, fw, fh = map(float, floor.findtext('link/collision/geometry/box/size').split())
 
-    assert (tx - tl / 2, tx + tl / 2) == pytest.approx((-0.60, 0.10))
+    assert (tx - tl / 2, tx + tl / 2) == pytest.approx((-0.60, 0.25))   # 机の前の端 x = 0.25 (2026-12-19)
     assert (ty - tw / 2, ty + tw / 2) == pytest.approx((-0.60, 0.60))
     assert tz + th / 2 == pytest.approx(1.015)
     assert tz - th / 2 == pytest.approx(fz + fh / 2)

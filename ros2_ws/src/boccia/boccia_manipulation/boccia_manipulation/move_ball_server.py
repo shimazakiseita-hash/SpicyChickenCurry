@@ -118,7 +118,6 @@ IK_DAMPING = 0.05
 JOINT_LIMIT_MARGIN = 0.02
 # 閉じた指先は手先リンクから最大 84 mm 下に出る
 FINGER_TIP_DEPTH = 0.084
-TABLE_FRONT_X = 0.10
 
 
 class MotionError(Exception):
@@ -226,10 +225,10 @@ def validate_pendulum(plan, ready_tilt, joint_angles, lower, upper, speed_limits
             raise MotionError(f'振り子投げの途中で机などに当たります (肩 {tilt:+.3f} rad)')
 
 
-def ball_hits_table(center, radius, top):
-    """ボールの中心と机の角 (x = 0.10) の最短距離で確かめる."""
+def ball_hits_table(center, radius, top, front_x):
+    """ボールの中心と机の角 (x = front_x、上面の高さ top) の最短距離で確かめる."""
     x, _, z = center
-    return math.hypot(max(x - TABLE_FRONT_X, 0.0), max(z - top, 0.0)) <= radius
+    return math.hypot(max(x - front_x, 0.0), max(z - top, 0.0)) <= radius
 
 
 def plan_roll(speed, accel, release_after):
@@ -291,7 +290,9 @@ class MoveBallServer(Node):
             ('push_contact_offset', 0.048),
             ('velocity_scaling', 0.3), ('acceleration_scaling', 0.3),
             ('gripper_velocity_scaling', 0.1), ('push_velocity_scaling', 0.1),
-            ('table_surface_z', 0.0), ('return_home', True), ('settle_time', 0.5),
+            ('table_surface_z', 0.0),
+            # 机の前の端と奥の端 (base_link の x) [m]. 2026-12-19: 根元を机の前の端から 25 cm 内側に固定した
+            ('table_front_x', 0.25), ('table_back_x', -0.60), ('return_home', True), ('settle_time', 0.5),
             # 失敗したとき、ボールを離して home に戻るか (実機で手を離したくないときは false)
             ('recover_on_error', True),
             ('court_config', ''), ('keepout_height', 0.07),
@@ -440,7 +441,8 @@ class MoveBallServer(Node):
         top = self.p['table_surface_z'] - 0.015
         bottom = self.court['court']['surface_z']
         height = max(top - bottom, 0.1)
-        self.set_box('boccia_table', (-0.25, 0.0, top - height / 2), (0.70, 1.20, height))
+        front, back = self.p['table_front_x'], self.p['table_back_x']
+        self.set_box('boccia_table', ((front + back) / 2, 0.0, top - height / 2), (front - back, 1.20, height))
 
     def set_court_keepout(self, add):
         """コートの上の低い空間 (ボールがある高さ) を立ち入り禁止にする / 解除する.
@@ -1009,8 +1011,9 @@ class MoveBallServer(Node):
         table_scene = PlanningScene(model)
         top = p['table_surface_z']
         height = max(top - self.court['court']['surface_z'], 0.1)   # 机の上面から床まで (court.yaml)
-        self.set_box('boccia_swing_table', (TABLE_FRONT_X - 0.35, 0.0, top - height / 2),
-                     (0.70, 1.20, height), scene=table_scene)
+        front, back = p['table_front_x'], p['table_back_x']
+        self.set_box('boccia_swing_table', ((front + back) / 2, 0.0, top - height / 2),
+                     (front - back, 1.20, height), scene=table_scene)
         balls = [(np.array([b.position.x, b.position.y, b.position.z]),
                   (b.diameter or 2 * radius) / 2) for b in obstacles]
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
@@ -1034,7 +1037,7 @@ class MoveBallServer(Node):
                 tf = state.get_global_link_transform(p['ee_link'])
                 center = tf[:3, 3] + tf[:3, 2] * p['grasp_height']
                 clearance = radius + BALL_COLLISION_MARGIN
-                return (ball_hits_table(center, clearance, top)
+                return (ball_hits_table(center, clearance, top, p['table_front_x'])
                         or any(np.linalg.norm(center - other) <= clearance + other_radius
                                for other, other_radius in balls))
 

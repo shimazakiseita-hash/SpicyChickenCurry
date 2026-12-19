@@ -29,17 +29,17 @@
       </link>
     </model>
 
-    <!-- 机の前端は x = 0.10 m、上面は base_link と同じ高さ。 -->
+    <!-- 机の前端は x = 0.25 m (2026-12-19: 根元を前の端から 25 cm 内側に)、奥は x = -0.60 m、上面は base_link と同じ高さ。 -->
     <model name="boccia_table">
       <static>true</static>
-      <pose>-0.25 0 0.655 0 0 0</pose>
+      <pose>-0.175 0 0.655 0 0 0</pose>
       <link name="table">
         <collision name="surface">
-          <geometry><box><size>0.70 1.20 0.72</size></box></geometry>
+          <geometry><box><size>0.85 1.20 0.72</size></box></geometry>
           <surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface>
         </collision>
         <visual name="surface">
-          <geometry><box><size>0.70 1.20 0.72</size></box></geometry>
+          <geometry><box><size>0.85 1.20 0.72</size></box></geometry>
           <material><ambient>0.65 0.50 0.34 1</ambient><diffuse>0.65 0.50 0.34 1</diffuse></material>
         </visual>
       </link>

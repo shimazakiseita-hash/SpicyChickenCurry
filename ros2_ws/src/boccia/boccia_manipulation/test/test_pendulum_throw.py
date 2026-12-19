@@ -69,7 +69,7 @@ def test_pendulum_checks_between_trajectory_points():
     def collides(q):
         # 机の前にある球でも、途中で角に近づくと当たる
         x = 0.12 + abs(q[0] + 1.4)
-        return ball_hits_table((x, 0.0, -0.01), 0.0375, 0.0)
+        return ball_hits_table((x, 0.0, -0.01), 0.0375, 0.0, 0.10)
 
     assert not collides([-1.52])
     assert not collides([-1.32])
@@ -82,4 +82,4 @@ def test_pendulum_checks_between_trajectory_points():
     ((0.12, 0, -0.10), True), ((0.15, 0, -0.10), False),
 ])
 def test_ball_clearance_at_table_corner(center, collides):
-    assert ball_hits_table(center, 0.0375, 0.0) == collides
+    assert ball_hits_table(center, 0.0375, 0.0, 0.10) == collides
