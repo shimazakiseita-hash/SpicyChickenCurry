@@ -8,7 +8,7 @@ match_node (ros2_ws/src/boccia/boccia_game/boccia_game/match_node.py) が使う�
 
 - アームは高さ 72 cm の机の上にあり、コートは床にある。[court.yaml](../ros2_ws/src/boccia/boccia_bringup/config/court.yaml) の `court` は根元から x 0.60〜1.50 m、y −0.50〜+0.50 m。ボールの中心がこの中にあれば「コートの中」
 - ボールは直径 75 mm。ジャック (白) 1 個、ロボットの色 (court.yaml の `team_color`) と人の色が 6 個ずつ
-- ロボットのボールは机の上のアームの左後ろにある `supply_area` (ボール置き場) に 3 個ずつ 2 列に並べる。x 方向に 10 cm、y 方向に 15 cm 間隔を空ける
+- ロボットのボールは机の上、アームの左の置き場に 3 個ずつ 2 列に並べる。位置は court.yaml の `supply_slots` (根元から x = +0.03, −0.06, −0.15 m、y = 0.28 m と 0.40 m)。内側の列 (y = 0.28) から順に取る。決まった位置に置かないとつかめないので、印を付けておくとよい
 
 ## 試合の流れ (1 エンド)
 

@@ -29,3 +29,9 @@ rosbag2_*/
 docs/data/**/*.png
 docs/data/**/*.jpg
 docs/data/**/*.jpeg
+
+# Codex などのツールが作る空のフォルダ、テストのキャッシュ
+.agents/
+.aws/
+.codex/
+.pytest_cache/

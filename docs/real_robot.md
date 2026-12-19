@@ -2,7 +2,14 @@
 
 CRANE-X7 の実機でミニボッチャを動かすための手順です。上から順に進めてください。
 
-2026-11-02 に旧配置で把持・運搬・上投げと手首カメラでの検出を確認し、2026-12-07 に机から床への 3 種類の投球を測りました。測定値は [CSV の記録](data/README.md) にあります。今の配置に合わせて計算した見る姿勢は実機で未確認です。実機の狙いの表 `throw_table_real.yaml` はまだありません。
+2026-11-02 に旧配置で把持・運搬・上投げと手首カメラでの検出を確認し、2026-12-07 に机から床への 3 種類の投球を測りました。測定値は [CSV の記録](data/README.md) にあります。
+
+2026-12-19 に、今の配置（机 72 cm、根元は机の端から 10 cm 内側）で 1 試合を最後まで通しました（7 章）。そのときに分かったこと:
+
+- **手首の RealSense（D435i）は、URDF に対して上下逆さまに付いています。** `real.launch.py` が検出に `camera_roll_correction_deg: 180` を渡して直しています。さらに残ったずれを `move_ball_real.yaml` の `look_bias_x: -0.03`、`look_bias_y: 0.07` で補正し、床の球で約 3 cm の誤差でした。カメラを付け直したら、置いた球の位置と見比べて測り直してください。
+- **見に行く姿勢は 2 つだけ**（置き場の上と、コートの手前）にしています（`move_ball_real.yaml` の `look_joints`）。コートの奥を見る姿勢では肘のモーターが 47〜48°C になり、通信が止まりました。
+- **置き場の球はカメラで探さず、決まった位置から取ります**（`court.yaml` の `supply_slots`、[試合のルール](match_rules.md)）。カメラでは 4〜8 cm ずれて、つかみ損ねました。
+- **実機の狙いの表 `throw_table_real.yaml` は暫定です。** 上投げの 1.5・2.0 rad/s だけが実測で、ほかは Gazebo の値です。下投げは実機だと Gazebo より短く（2.0 rad/s で 0.45 m、Gazebo は 0.67 m）、サイドスローは左にずれます。試していない速さを避けるため、下投げは 3.0 rad/s、サイドスローは 2.5 rad/s までにしています。
 
 ## 動かす前に必ず読む（安全）
 
@@ -158,7 +165,7 @@ ros2 run rqt_image_view rqt_image_view /camera/color/image_raw
 アームを使わずに RealSense だけを試すときは `ros2 launch boccia_bringup camera.launch.py` と `ball_detector_node` (同じ yaml) を起動します。カメラの位置は固定カメラの設定値になるので、確かめられるのは数と色だけです。
 
 
-手首に付けた RealSense D435 は `wrist_arm.launch.py` でアームと一緒に起動します (D415 に付け替えたら `camera:=d415`)。その端末を動かしたまま、別の端末で次を実行します。
+手首に付けた RealSense D435i は `wrist_arm.launch.py` でアームと一緒に起動します (D415 に付け替えたら `camera:=d415`)。その端末を動かしたまま、別の端末で次を実行します。
 
 ```bash
 ros2 launch boccia_bringup real.launch.py
@@ -173,7 +180,7 @@ ros2 topic echo --once /boccia/seen_balls --qos-durability transient_local
 ros2 service call /boccia/look std_srvs/srv/Trigger
 ```
 
-[plan_look_poses.py](tools/plan_look_poses.py) で、床のコートと机の左後ろの置き場を見渡す姿勢を計算して `move_ball.yaml` の `look_joints` に入れています。**この姿勢は実機で未確認です。** 最初はボールを持たせずに、アームの動く範囲を確認しながら試します。検出結果が出たら、測った球の位置と見比べます。`ball_detector.yaml` の色の範囲は、実物の照明に合わせます。
+[plan_look_poses.py](tools/plan_look_poses.py) で、床のコートと置き場を見渡す姿勢を計算して `move_ball.yaml` の `look_joints` に入れています。実機では、このうち 2 つの姿勢だけを `move_ball_real.yaml` で使っています（冒頭の 2026-12-19 のメモ）。姿勢を変えたら、最初はボールを持たせずに、アームの動く範囲を確認しながら試します。検出結果が出たら、測った球の位置と見比べます。`ball_detector.yaml` の色の範囲は、実物の照明に合わせます。
 
 ## 6. 狙って投げるための表を作る
 
@@ -207,14 +214,20 @@ ros2 run boccia_manipulation make_throw_table \
 
 ## 7. 1 試合を行う
 
-実機用の表が使えることを確認してから、試合の画面を起動します。
+3 つのターミナルで起動します。どのターミナルでも、先に `source ros2_ws/install/setup.bash` と、同じ `ROS_DOMAIN_ID` の `export` をしておきます（そろっていないと、カメラやアームが見えません）。
 
 ```bash
-ros2 param set /match throw_table throw_table_real.yaml
+# ターミナル 1: アームと手首の RealSense
+ros2 launch boccia_bringup wrist_arm.launch.py port_name:=/dev/ttyUSB0
+# ターミナル 2: 検出・アーム動作・試合進行 (実機の狙いの表 throw_table_real.yaml を自動で使う)
+ros2 launch boccia_bringup real.launch.py
+# ターミナル 3: 試合の画面
 ros2 launch boccia_bringup match_web.launch.py
 ```
 
-[http://localhost:8080](http://localhost:8080) で「試合を始める」を押します。人の番ではアームが停止してから投げ、コートから手を離して「人が投げた」を押します。両側が 6 球投げ終わると勝敗と得点が出ます。一時停止と中断の操作は [試合のルール](match_rules.md) を参照してください。
+ターミナル 2 は、1 で RViz にアームが出てから 30 秒ほど待って起動し、「アクションサーバを起動しました」が出てからさらに 15 秒ほど待って試合を始めます。早すぎると、見に行くときに `Action client not connected` で失敗します。そのときは 1 と 2 を両方止めて、起動し直します。
+
+ロボットの球 6 個は、`supply_slots` の位置に置きます（[試合のルール](match_rules.md)）。[http://localhost:8080](http://localhost:8080) で「試合を始める」を押します。人の番ではアームが停止してから投げ、コートから手を離して「人が投げた」を押します。両側が 6 球投げ終わると勝敗と得点が出ます。一時停止と中断の操作は [試合のルール](match_rules.md) を参照してください。
 
 ## 困ったとき
 

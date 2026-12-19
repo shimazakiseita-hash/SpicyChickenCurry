@@ -25,6 +25,7 @@
 - OpenCV 4.7 以降の aruco API 変更（`getPredefinedDictionary` の戻り値）
 - Gazebo 用・実機用の launch で、spawner に `--param-file` でコントローラ設定を渡す（Lyrical ではこれが無いとアームとグリッパーのコントローラが起動しない）
 - `crane_x7_with_table.launch.py` に `world` 引数を追加（boccia の、カメラ付きのワールドを使うため。Lyrical とは関係ない追加）
+- `crane_x7_with_table.launch.py` に `gui_config` 引数を追加（boccia の `gazebo.launch.py clean_gui:=true` で、3D の画面だけの GUI 設定を渡すため。Lyrical とは関係ない追加。2026-12-20）
 
 ## glibc 2.42 以降（Ubuntu 26.04）向けの変更
 

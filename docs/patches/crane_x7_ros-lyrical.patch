@@ -162,7 +162,7 @@ index 87433f6..687e2c2 100644
      sync_ = std::make_unique<message_filters::Synchronizer<ExactPolicy>>(
        ExactPolicy(10), color_sub_, depth_sub_, info_sub_);
 diff --git a/crane_x7_gazebo/launch/crane_x7_with_table.launch.py b/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
-index 4796ace..c865447 100644
+index 4796ace..fabfaae 100644
 --- a/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
 +++ b/crane_x7_gazebo/launch/crane_x7_with_table.launch.py
 @@ -17,10 +17,12 @@ import os
@@ -178,7 +178,7 @@ index 4796ace..c865447 100644
  from launch_ros.actions import SetParameter
  
  
-@@ -32,9 +34,14 @@ def generate_launch_description():
+@@ -32,10 +34,20 @@ def generate_launch_description():
              get_package_share_directory('crane_x7_description')
          ),
      }
@@ -190,12 +190,19 @@ index 4796ace..c865447 100644
 +            get_package_share_directory('crane_x7_gazebo'), 'worlds', 'table.sdf'
 +        ),
 +        description='Gazebo world file (must contain a world named "default")',
-     )
++    )
 +    world_file = LaunchConfiguration('world')
-     gui_config = os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config')
++    declare_gui_config = DeclareLaunchArgument(
++        'gui_config',
++        default_value=os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config'),
++        description='Gazebo GUI config file',
+     )
+-    gui_config = os.path.join(get_package_share_directory('crane_x7_gazebo'), 'gui', 'gui.config')
++    gui_config = LaunchConfiguration('gui_config')
      # -r オプションで起動時にシミュレーションをスタートしないと、コントローラが起動しない
      gz_sim = ExecuteProcess(
-@@ -94,18 +101,24 @@ def generate_launch_description():
+         cmd=['gz sim -r', world_file, '--gui-config', gui_config],
+@@ -94,18 +106,24 @@ def generate_launch_description():
          arguments=['joint_state_controller'],
      )
  
@@ -222,11 +229,12 @@ index 4796ace..c865447 100644
      )
  
      bridge = Node(
-@@ -119,6 +132,7 @@ def generate_launch_description():
+@@ -119,6 +137,8 @@ def generate_launch_description():
  
      return LaunchDescription(
          [
 +            declare_world,
++        declare_gui_config,
              SetParameter(name='use_sim_time', value=True),
              gz_sim,
              gz_sim_spawn_entity,
