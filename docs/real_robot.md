@@ -4,7 +4,9 @@ CRANE-X7 の実機でミニボッチャを動かすための手順です。上�
 
 2026-11-02 に旧配置で把持・運搬・上投げと手首カメラでの検出を確認し、2026-12-07 に机から床への 3 種類の投球を測りました。測定値は [CSV の記録](data/README.md) にあります。
 
-2026-12-19 に、今の配置（机 72 cm、根元は机の端から 10 cm 内側）で 1 試合を最後まで通しました（7 章）。そのときに分かったこと:
+2026-12-19 に、高さ 72 cm の机の端から 10 cm 内側にアームの根元を置き、人と 1 試合を通しました（7 章）。学習した方針で狙いを決め、上投げだけを使いました。[MuJoCo の勝率比較](../mujoco/README.md#学習と評価) とは試合条件が異なります。
+
+このときに分かったこと:
 
 - **手首の RealSense（D435i）は、URDF に対して上下逆さまに付いています。** `real.launch.py` が検出に `camera_roll_correction_deg: 180` を渡して直しています。さらに残ったずれを `move_ball_real.yaml` の `look_bias_x: -0.03`、`look_bias_y: 0.07` で補正し、床の球で約 3 cm の誤差でした。カメラを付け直したら、置いた球の位置と見比べて測り直してください。
 - **見に行く姿勢は 2 つだけ**（置き場の上と、コートの手前）にしています（`move_ball_real.yaml` の `look_joints`）。コートの奥を見る姿勢では肘のモーターが 47〜48°C になり、通信が止まりました。
@@ -199,18 +201,19 @@ ros2 run boccia_manipulation real_throw_sweep --style overhand --speeds 0.5 \
 
 `--manual` と `--look` は一緒に使えます。成功した回は停止位置 `final_x`・`final_y` が記録され、失敗した回も `status` とともに CSV に残ります。
 
-実機の各投げ方の CSV をそろえたら、次のように停止位置の表を作ります。例では 2026-12-07 の CSV を指定しています。この記録は条件ごとの成功が 1 回なので、`--min-count 1` で暫定の表を作ります。試合に使う表は同じ条件を繰り返し測り、入力ファイル名を置き換えて、既定の成功 2 回以上で作ります。
+実機の各投げ方の CSV をそろえたら、次のように停止位置の表を作ります。例では 2026-12-07 の CSV を指定しています。この例は確認用の一時ファイルに書き出します。リポジトリの実機用の表は上投げの実測 2 点と Gazebo の値を組み合わせており、この例の出力とは異なります。この記録は条件ごとの成功が 1 回なので、`--min-count 1` で暫定の表を作ります。試合に使う表は同じ条件を繰り返し測り、入力ファイル名を置き換えて、既定の成功 2 回以上で作ります。
 
 ```bash
+out_dir=$(mktemp -d)
 ros2 run boccia_manipulation make_throw_table \
   docs/data/real_desk_overhand_20261207.csv \
   docs/data/real_desk_pendulum_20261207.csv \
   docs/data/real_desk_sidearm_20261207.csv \
-  --min-count 1 --out ros2_ws/src/boccia/boccia_manipulation/config/throw_table_real.yaml \
+  --min-count 1 --out "$out_dir/throw_table_real.yaml" \
   --note "実機・机から床（2026-12-07）"
 ```
 
-[move_ball_real.yaml](../ros2_ws/src/boccia/boccia_manipulation/config/move_ball_real.yaml) に実機の値と表のファイル名があります。表を `boccia_manipulation` のインストール先の `share/boccia_manipulation/config/` に反映し、アーム動作のサーバを起動し直します。実機の狙い投げは表が無ければ断られます。
+[move_ball_real.yaml](../ros2_ws/src/boccia/boccia_manipulation/config/move_ball_real.yaml) に実機の値と表のファイル名があります。試合用に各条件を繰り返し測って検証した表を `boccia_manipulation` のインストール先の `share/boccia_manipulation/config/` に反映し、アーム動作のサーバを起動し直します。実機の狙い投げは表が無ければ断られます。
 
 ## 7. 1 試合を行う
 
@@ -224,6 +227,8 @@ ros2 launch boccia_bringup real.launch.py
 # ターミナル 3: 試合の画面
 ros2 launch boccia_bringup match_web.launch.py
 ```
+
+上の起動例は既定のルールで狙います。12 月 19 日に使用した学習済みの方針と上投げの組み合わせとは区別してください。[同梱の方針を Gazebo で確認する手順](../ros2_ws/src/boccia/README.md#学習した作戦を使う) も参照してください。
 
 ターミナル 2 は、1 で RViz にアームが出てから 30 秒ほど待って起動し、「アクションサーバを起動しました」が出てからさらに 15 秒ほど待って試合を始めます。早すぎると、見に行くときに `Action client not connected` で失敗します。そのときは 1 と 2 を両方止めて、起動し直します。
 

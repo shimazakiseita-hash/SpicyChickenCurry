@@ -8,7 +8,11 @@ mujoco/
 │   ├── crane_x7.xml   # ロボット本体（urdf_to_mjcf.py で自動生成。手で編集しない）
 │   └── scene.xml      # 床・照明・目標表示つきのシーン（これを読み込む）
 ├── envs/
+│   ├── boccia_strategy.py  # ミニボッチャの試合環境
 │   └── crane_x7_reach.py  # 到達タスクの Gymnasium 環境
+├── train_strategy.py  # 作戦を学習
+├── eval_strategy.py   # 相手と手番ごとに評価
+├── export_strategy.py # ROS 用の方針を書き出す
 ├── train_reach.py     # 到達タスクを PPO で学習
 ├── export_policy.py   # 学習結果を ROS ノード用の policy.npz に書き出す
 ├── eval_reach.py      # policy.npz を MuJoCo で評価・表示
@@ -18,6 +22,96 @@ mujoco/
 └── tools/
     └── urdf_to_mjcf.py  # crane_x7_description の xacro → MJCF 変換
 ```
+
+## セットアップ
+
+リポジトリのルートで実行します。`python3-venv` が必要です（`sudo apt install python3-venv`）。
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+`--system-site-packages` を付けるのは、同じ Python から ROS の `rclpy` なども使えるようにするためです。
+PyTorch は CPU 版です。
+
+## ミニボッチャの作戦（どこに投げるか）
+
+床のコートで、ロボットと相手が 6 球ずつ投げる 1 エンドを繰り返します。寸法と球数は ROS と共通の [court.yaml](../ros2_ws/src/boccia/boccia_bringup/config/court.yaml) から読みます。MuJoCo では床と球の動きを計算し、上投げ（`overhand`）、テイクバックの下投げ（`pendulum`）、サイドスロー（`sidearm`）で落下と転がり方を変えます。
+
+| 項目 | 内容 |
+|---|---|
+| 観測（41 次元） | ジャックの位置、両側の残り球数、ロボットが先攻かどうか、各側最大 6 球のコート内の球の情報 |
+| 行動（3 次元） | 投げ方、ジャックから見た角度、ジャックからの距離 |
+| 1 ステップ | ロボットの 1 球。次のロボットの番まで相手モデルが投げる |
+| 報酬 | 既定ではエンド終了時の得点。勝てば正、負ければ負、引き分けは 0 |
+
+手番と得点は [ミニボッチャのルール](../docs/match_rules.md) に従います。学習中にジャックが場外に出たら得点 0 で終了します。
+
+### 学習と評価
+
+[セットアップ](#セットアップ) を済ませ、リポジトリのルートで実行します。試合で使うだけなら、[同梱の方針を Gazebo で読み込む手順](../ros2_ws/src/boccia/README.md#学習した作戦を使う) に進んでください。
+
+#### 何を比べるか
+
+[学習環境](envs/boccia_strategy.py) は [Gazebo での測定](../docs/data/README.md) から作った投げ方ごとの距離と転がりのモデル（`ROBOT_THROWS`）を使い、球と床の動きを計算します。学習するのは投げ方の選択と狙う位置です。アームの関節軌道は学習しません。
+
+- **ルールで狙う上投げ**は、ジャックのロボット側 8.5 cm 手前から、左右に 30 度刻みで候補を探します。半径は 1 倍、1.5 倍、2 倍の順です。コート内で届き、転がる区間の近くにジャックや他の球がない点を選びます。候補がなければジャックの手前を狙います。狙いの選び方は ROS の [selection.py](../ros2_ws/src/boccia/boccia_game/boccia_game/selection.py) と共通です。
+- **学習した作戦**は、上投げ・下投げ・横投げの選択も含みます。この比較だけでは、狙う場所を変えた効果と投げ方を変えた効果は切り分けられません。
+
+#### 12 月 14 日と同じ条件で学習する
+
+[train_strategy.py](train_strategy.py) で PPO を使います。`mixed` は試合ごとに相手を変えます。1 ステップはロボットの 1 球です。各 50 万球、並列 6 環境で学習し、距離差を報酬に加える `--shaping` は指定しません。
+
+```bash
+for seed in 0 1 2; do
+  .venv/bin/python mujoco/train_strategy.py --opponent mixed --steps 500000 --envs 6 --seed "$seed" || break
+done
+```
+
+各回の最後に表示される `mujoco/runs/strategy_日時` を控えます。フォルダ内の `config.json` で学習 seed と条件を確認できます。
+
+#### 相手別・先攻後攻別に評価する
+
+[eval_strategy.py](eval_strategy.py) に、学習結果のフォルダを 1 つずつ渡します。下の `YYYYMMDD_HHMMSS` は自分の出力先に置き換えます。評価の seed は学習時の seed と区別し、3 回とも 1000 に固定します。
+
+```bash
+run_dir=mujoco/runs/strategy_YYYYMMDD_HHMMSS
+.venv/bin/python mujoco/eval_strategy.py "$run_dir" --games 200 --seed 1000
+```
+
+評価には `model.zip` と `vecnormalize.pkl` が必要です。ROS 用の `.npz` はこのコマンドの入力には使えません。学習前にルールとランダムだけを確認するには、`"$run_dir"` を省きます。
+
+各行の勝率は得点が正の試合数を 200 で割った値です。相手と先攻・後攻をそろえ、学習 seed 0・1・2 の勝率を平均します。出力の「ランダム」はロボットの作戦で、相手欄の `random` とは別です。
+
+#### ROS 用に書き出す
+
+上で選んだ学習結果を [export_strategy.py](export_strategy.py) で書き出します。
+
+```bash
+.venv/bin/python mujoco/export_strategy.py "$run_dir"
+```
+
+出力先は `$run_dir/policy.npz` です。リポジトリに同梱した [strategy_v1.npz](../ros2_ws/src/boccia/boccia_game/policies/strategy_v1.npz) は seed 0（`strategy_20261214_135446`）の方針です。ファイルに記録された学習時のコミットは [ca0c546](https://github.com/shimazakiseita-hash/SpicyChickenCurry/commit/ca0c546cbeecf66a2bd56f62ea7a7b67e7db8de6) です。[試合ノード](../ros2_ws/src/boccia/boccia_game/boccia_game/match_node.py) が読むファイルは `strategy_policy` パラメータで指定します。
+
+### 結果 (2026-12-14)
+
+各条件 200 試合。平均得点はロボット側から見た符号付きの値です。学習した作戦の勝率は、発表スライドに掲載した 3 シード平均（整数表示）と、各シードの最小〜最大を併記しています。
+
+| 相手 | 手番 | ルールの平均得点 | 学習後の平均得点 | ルールの勝率 | 学習後の勝率（平均） | 学習後の勝率（範囲） |
+|---|---|---:|---:|---:|---:|---:|
+| 寄せる相手 (`heuristic`) | 先攻 | +0.81 | +0.98 | 90% | 98% | 97〜98% |
+| 寄せる相手 (`heuristic`) | 後攻 | −0.64 | −0.32 | 20% | 35% | 32〜38% |
+| ジャック狙い (`jack`) | 先攻 | +1.04 | +2.18 | 100% | 100% | 100% |
+| ジャック狙い (`jack`) | 後攻 | −0.46 | −0.07 | 27% | 43% | 39〜46% |
+| ランダム (`random`) | 先攻 | +0.90 | +1.23 | 94% | 100% | 100% |
+| ランダム (`random`) | 後攻 | −0.17 | +0.24 | 40% | 61% | 59〜62% |
+
+後攻の勝率は表の順に 15、16、21 ポイント上がりました。どの相手でも先攻より後攻の改善幅が大きく、後攻で勝率が 50% を超えたのは `random` 戦だけでした。先攻の `jack` 戦は両方とも勝率 100% で、平均得点に差が出ました。
+
+この評価は MuJoCo 内の結果です。12 月 19 日に実機で使ったのは学習した狙い方で、投げ方は上投げに限りました。実機での勝率の差は検証していません。
+
+旧環境（3 球、机の上のコート）の評価は [過去の測定と学習結果](../docs/results.md) に残しています。
 
 ## 到達タスク（学習 → Gazebo で見せる）
 
@@ -84,72 +178,6 @@ ros2 launch crane_x7_rl reach_demo.launch.py policy_path:=$PWD/mujoco/policies/r
 
 観測・行動の定義を変えるときは、`envs/crane_x7_reach.py` と `crane_x7_rl/policy.py` の `build_observation` を両方直してください。
 関節名・制御周期・手先オフセットなどの設定値は `policy.npz` に一緒に保存され、ノードはそれを読みます。
-
-## ミニボッチャの作戦（どこに投げるか）
-
-床のコートで、ロボットと相手が 6 球ずつ投げる 1 エンドを繰り返します。寸法と球数は ROS と共通の [court.yaml](../ros2_ws/src/boccia/boccia_bringup/config/court.yaml) から読みます。MuJoCo では床と球の動きを計算し、上投げ（`overhand`）、テイクバックの下投げ（`pendulum`）、サイドスロー（`sidearm`）で落下と転がり方を変えます。
-
-| 項目 | 内容 |
-|---|---|
-| 観測（41 次元） | ジャックの位置、両側の残り球数、ロボットが先攻かどうか、各側最大 6 球のコート内の球の情報 |
-| 行動（3 次元） | 投げ方、ジャックから見た角度、ジャックからの距離 |
-| 1 ステップ | ロボットの 1 球。次のロボットの番まで相手モデルが投げる |
-| 報酬 | 既定ではエンド終了時の得点。勝てば正、負ければ負、引き分けは 0 |
-
-手番と得点は [ミニボッチャのルール](../docs/match_rules.md) に従います。学習中にジャックが場外に出たら得点 0 で終了します。
-
-### 学習と評価
-
-### 結果 (2026-12-14)
-
-条件: 床のコート、6 球ずつ、投げ方 3 種類 (上投げ・下投げ・サイドスロー、投げのモデルは Gazebo の測定 `docs/data/sim_desk_*_20261207.csv` から)、
-`--opponent mixed`、50 万球、6 環境、seed 0・1・2 の 3 本。評価は `eval_strategy.py --games 200 --seed 1000`。
-比べる「ルールの作戦」は、ルールで狙う位置を決めて上投げだけで投げるもの。数字は 3 本の学習の平均 (勝率は最小〜最大)。
-
-| 相手 | ロボットの順番 | ルールの作戦 (得点 / 勝率) | 学習した作戦 (得点 / 勝率) |
-|---|---|---|---|
-| heuristic | 先攻 | +0.81 / 90% | +0.98 / 97〜98% |
-| heuristic | 後攻 | −0.64 / 20% | −0.32 / 32〜38% |
-| jack | 先攻 | +1.04 / 100% | +2.18 / 100% |
-| jack | 後攻 | −0.46 / 27% | −0.07 / 39〜46% |
-| random | 先攻 | +0.90 / 94% | +1.23 / 100% |
-| random | 後攻 | −0.17 / 40% | +0.24 / 59〜62% |
-
-- 6 つの条件のすべてで、学習した作戦が、ルールの作戦より得点・勝率とも上でした。
-- **後攻は、まだ弱い**です。勝率が 50% を超えたのは、相手がでたらめに投げる (random) ときだけでした。
-- 投げのモデルは Gazebo の測定です。実機で測り直したら、値を入れ替えて学習し直します (`envs/boccia_strategy.py` の `ROBOT_THROWS`)。
-- ROS の試合で使うには、`export_strategy.py` で書き出した `policies/strategy_v1.npz` を `match_node` の `strategy:=learned` で読みます。
-  今の `strategy_v1.npz` は、この表の seed 0 (`strategy_20261214_135446`) です。
-
-旧環境 (3 球、机の上のコート) での評価は [過去の測定と学習結果](../docs/results.md) に残しています。
-
-下のセットアップを済ませ、リポジトリのルートで実行します。`mixed` は試合ごとに相手モデルを変えます。
-
-```bash
-.venv/bin/python mujoco/train_strategy.py --opponent mixed
-```
-
-ログに表示された run のフォルダを使って評価し、ROS 用の方策を書き出します。下の `YYYYMMDD_HHMMSS` は実際の日時に置き換えます。
-
-```bash
-run_dir=mujoco/runs/strategy_YYYYMMDD_HHMMSS
-.venv/bin/python mujoco/eval_strategy.py "$run_dir"
-.venv/bin/python mujoco/export_strategy.py "$run_dir"
-```
-
-評価では相手と先攻・後攻ごとの平均得点と勝率が出ます。書き出した `policy.npz` は [ROS で学習した作戦を使う手順](../ros2_ws/src/boccia/README.md#学習した作戦を使う) で使えます。
-
-## セットアップ
-
-リポジトリのルートで実行します。`python3-venv` が必要です（`sudo apt install python3-venv`）。
-
-```bash
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install -r requirements.txt
-```
-
-`--system-site-packages` を付けるのは、同じ Python から ROS の `rclpy` なども使えるようにするためです。
-PyTorch は CPU 版です。
 
 ## モデルを見る
 

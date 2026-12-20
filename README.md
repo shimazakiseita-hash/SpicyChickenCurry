@@ -1,28 +1,25 @@
 # SpicyChickenCurry
 
-設計製作論実習３の 「SpicyChickenCurry 」チームのリポジトリです。
+千葉工業大学「ロボット設計製作論実習3」（知能コース）で、CRANE-X7 と人がミニボッチャで対戦する ROS 2 パッケージを作りました。手首のカメラで球を見つけ、狙う位置を決め、机の上から床のコートへ投げます。赤がロボット、青が人で、各 6 球です。
 
-ロボットアーム CRANE-X7 が、人とミニボッチャで対戦します（ROS 2 Lyrical）。
+## 目的別の入口
 
-- アームは高さ 72 cm の机の上にあり、床のコート（根元から前へ 0.6〜1.5 m）へボールを投げます。ボールは実物の 75 mm・210 g、6 球ずつです。
-- 手首のカメラ（RealSense D435i）でボールの位置を測り、狙う場所を決め、上投げ・テイクバックの下投げ・サイドスローの 3 種類から投げ方を選びます。
-- 狙う場所の決め方は、ルール（`strategy:=rule`）と、MuJoCo で強化学習した方針（`strategy:=learned`）の 2 つがあります。
-- ブラウザの試合画面に、得点・狙い・投げ方とその理由が出ます。
-
-2026-12（最終発表の時点）でできていること:
-
-- Gazebo: 1 試合を最後まで自動で行える。1 試合の中で 3 種類の投げ方を使う。
-- 実機: 2026-12-19 に 1 試合を最後まで通した（上投げ）。実機の狙いの表は、上投げの 2 点だけが実測で、残りは Gazebo の値の暫定版（[実機の手順](docs/real_robot.md)）。
-
-| 読むもの | 内容 |
+| やりたいこと | 最初に開くもの |
 |---|---|
-| この README の「ここから始める」 | 環境構築と、Gazebo で 1 試合するまで |
-| [docs/match_rules.md](docs/match_rules.md) | 試合のルールと画面の操作 |
-| [ros2_ws/src/boccia/README.md](ros2_ws/src/boccia/README.md) | ボッチャのパッケージ構成と設定 |
-| [docs/real_robot.md](docs/real_robot.md) | 実機で動かす手順と、困ったとき |
-| [docs/results.md](docs/results.md)、[docs/data/](docs/data/README.md) | 測定と学習の結果、生データ |
-| [mujoco/README.md](mujoco/README.md) | MuJoCo での作戦の学習 |
-| [UPSTREAM.md](UPSTREAM.md) | 取り込んだ rt-net のパッケージと、加えた修正 |
+| Gazebo で 1 試合動かす | [ここから始める](#ここから始める) |
+| Ubuntu 26.04 と ROS 2 Lyrical で CRANE-X7 を動かす | [移植記録](UPSTREAM.md)・[パッチ](docs/patches/) |
+| 実機を動かす、動かない原因を調べる | [実機の準備・動作確認・トラブル対処](docs/real_robot.md) |
+| 試合の進め方や画面の操作を知る | [ルールと操作](docs/match_rules.md) |
+| 狙った距離に投げる処理を改造する | [パッケージ構成](ros2_ws/src/boccia/README.md)・[投球制御のコードと設定表](ros2_ws/src/boccia/README.md#投球制御を改造する) |
+| 学習済みの作戦を試す | [再学習せずに Gazebo で使う](ros2_ws/src/boccia/README.md#学習した作戦を使う) |
+| 作戦を学習し、相手別の勝率を比較する | [MuJoCo の学習条件・評価コマンド・結果](mujoco/README.md#ミニボッチャの作戦どこに投げるか) |
+| 実機と Gazebo の測定値を比較する | [CSV と集計方法](docs/data/README.md)・[実験結果と開発で得た知見](docs/results.md) |
+
+## 実機とシミュレーションで確認したこと
+
+- **実機**では高さ 72 cm の机から直径 75 mm、重さ 210 g の球を投げます。2026 年 12 月 19 日は学習した方針で狙いを決め、上投げで人と 1 試合を通しました。実機用の投球表で実測値を使っているのは上投げの 2 点です。下投げと横投げは調整が残っています。
+- **Gazebo** では実機と同じ ROS 2 のプログラムで試合全体を確認し、腕を振る速さと球が止まる位置の対応表を作りました。
+- **MuJoCo** では Gazebo の投球記録を使って作戦を学習・評価しました。上投げに限ったルールと比べ、学習した方針の後攻勝率は相手によって 15〜21 ポイント高くなりました。実機での勝率の差は検証していません。
 
 ## 動作環境
 
@@ -38,7 +35,14 @@
 
 ### 1. 環境構築（初回は数十分）
 
-ROS 2 Lyrical と Gazebo を入れ、このリポジトリを取得したら、ルートから実行します。
+ROS 2 Lyrical と Gazebo をインストールします。まだリポジトリを取得していない場合は、次のコマンドで取得します。
+
+```bash
+git clone https://github.com/shimazakiseita-hash/SpicyChickenCurry.git
+cd SpicyChickenCurry
+```
+
+リポジトリのルートで次を実行します。
 
 ```bash
 source /opt/ros/lyrical/setup.bash
@@ -49,9 +53,10 @@ rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
 source install/setup.bash
 ros2 pkg prefix boccia_bringup
+cd ..
 ```
 
-最後のコマンドで、このワークスペースの `boccia_bringup` のインストール先が表示されれば準備完了です。
+`ros2 pkg prefix` で、このワークスペースの `boccia_bringup` のインストール先が表示されれば準備完了です。
 以下では各ターミナルをリポジトリのルートで開き、先にこの 2 行を実行します。
 
 ```bash
@@ -90,7 +95,7 @@ ros2 launch boccia_bringup match_web.launch.py use_look:=false use_sim_time:=tru
 
 ### 4. MuJoCo で作戦を学ぶ（準備は数分、学習は設定と PC による）
 
-[MuJoCo の手順](mujoco/README.md) に沿って、床のコートで投げ方と狙う位置を学習します。学習が進むと端末に進み具合が出て、終了後に評価コマンドで相手ごとの得点と勝率を確認できます。新しい配置での学習結果は後で追記します。
+[MuJoCo の手順](mujoco/README.md#ミニボッチャの作戦どこに投げるか) に学習・評価・書き出しのコマンドを掲載しています。発表のグラフは学習時の乱数シードを変えた 3 回の平均です。試合用の [学習済みモデル](ros2_ws/src/boccia/boccia_game/policies/strategy_v1.npz) はそのうち seed 0 のものです。
 
 ## トラブルシューティング
 
@@ -107,7 +112,7 @@ export XDG_DATA_DIRS="$XDG_DATA_DIRS_VSCODE_SNAP_ORIG" XDG_CONFIG_DIRS="$XDG_CON
 ### `/usr/local` に単体版の rt_manipulators_cpp / DynamixelSDK を入れている場合
 
 ワークスペースの `install/setup.bash` を source せずに実行すると、`/usr/local/lib` の古い方が読み込まれることがあります。
-`ldd install/crane_x7_control/lib/libcrane_x7_hardware.so | grep -E "rt_manip|dynamixel"` でどちらが使われているか確認できます。
+`ldd ros2_ws/install/crane_x7_control/lib/libcrane_x7_hardware.so | grep -E "rt_manip|dynamixel"` でどちらが使われているか確認できます。
 
 ## ディレクトリ構成
 
@@ -120,7 +125,7 @@ ros2_ws/src/
 └── boccia/                    # チーム: ミニボッチャ (6 パッケージ)
 ```
 
-チームで作るパッケージは `ros2_ws/src/` の下に追加してください。rt-net のパッケージ（`crane_x7_*`、`rt_manipulators_cpp_ros2`）は、Lyrical 対応以外では書き換えないでください（理由は [UPSTREAM.md](UPSTREAM.md)）。
+チームで作るパッケージは `ros2_ws/src/` の下に追加してください。rt-net のパッケージ（`crane_x7_description`、`crane_x7_ros`、`rt_manipulators_cpp_ros2`）は、Lyrical 対応以外では書き換えないでください（理由は [UPSTREAM.md](UPSTREAM.md)）。
 
 最新の内容は `main` ブランチにあります。ほかのブランチ（`fix/…`）は、メンバーが作業に使ったものです。
 
@@ -134,4 +139,3 @@ ros2_ws/src/
 | `mujoco/models/crane_x7/`（上の URDF・メッシュから作った MuJoCo モデル） | 同上（元の規約に従う） |
 | `ros2_ws/src/crane_x7_ros/`、`ros2_ws/src/rt_manipulators_cpp_ros2/` | Apache License 2.0（株式会社アールティ） |
 | チームで作ったもの（`boccia/`、`crane_x7_rl/`、`mujoco/` のコードなど） | Apache License 2.0（[LICENSE](LICENSE)、各 `package.xml` にも記載） |
-

@@ -31,6 +31,22 @@ CRANE-X7 と人が、ボッチャのルールで 6 球ずつ投げる ROS 2 の�
 
 `style_mode` と `strategy` は Gazebo を起動する側に指定します。Gazebo での起動コマンドは [ルートの README](../../../README.md#ここから始める) にあります。
 
+### 投球制御を改造する
+
+まず、どこを狙うかを変えるのか、その位置までどう投げるかを変えるのかを分けます。ジャックに対する狙いは `boccia_game`、狙いを投球条件に変換してアームを動かす部分は `boccia_manipulation` にあります。
+
+| 変更したい処理 | 読むファイル |
+|---|---|
+| 手番ごとに狙いと投げ方を選ぶ | [match_node.py](boccia_game/boccia_game/match_node.py)、[selection.py](boccia_game/boccia_game/selection.py)、[strategy_policy.py](boccia_game/boccia_game/strategy_policy.py) |
+| 球をつかんで投げる一連の処理 | [ThrowBall.action](boccia_interfaces/action/ThrowBall.action) とサーバの [move_ball_server.py](boccia_manipulation/boccia_manipulation/move_ball_server.py) |
+| 狙う座標から投げ方、速さ、離す角度、向きを求める | [targeting.py](boccia_manipulation/boccia_manipulation/targeting.py) の `aim` |
+| 加速・定速・減速の軌道を計算する | [throw_math.py](boccia_manipulation/boccia_manipulation/throw_math.py) の `plan_swing`。定速区間で指を開く |
+| 測定した停止位置から投球表を作る | [make_throw_table.py](boccia_manipulation/boccia_manipulation/make_throw_table.py) と `targeting.py` の `make_entries` |
+
+投球表は [Gazebo 用](boccia_manipulation/config/throw_table.yaml) と [実機用](boccia_manipulation/config/throw_table_real.yaml) に分かれています。`aim` は投げ方と離す角度ごとに、目標距離を挟む 2 点から速さを補間し、横ずれの分だけ向きを補正します。停止位置を使うと、着地後に転がる距離も含めて狙えます。
+
+実機用の表は暫定版です。上投げの 1.5、2.0 rad/s は実機で各 1 回測り、ほかの条件には Gazebo の値を使っています。球や床を変えるときは [測定条件と CSV](../../../docs/data/README.md) を確認し、[実機の手順](../../../docs/real_robot.md) に沿って測り直してください。
+
 ### 投げ方と届く距離
 
 [`ThrowBall`](boccia_interfaces/action/ThrowBall.action) の `style` で投げ方を指定します。`aim: true` では狙う位置から投球条件を選びます。以下は 2026-12-07 に Gazebo で机から床へ投げたときの、成功した各投球の停止位置 `final_x, final_y` から求めた根元までの水平距離です。
@@ -41,7 +57,7 @@ CRANE-X7 と人が、ボッチャのルールで 6 球ずつ投げる ROS 2 の�
 | テイクバックの下投げ（`pendulum`） | 0.66〜0.97 m | [sim_desk_pendulum_20261207.csv](../../../docs/data/sim_desk_pendulum_20261207.csv) |
 | サイドスロー（`sidearm`） | 0.91〜1.59 m | [sim_desk_sidearm_20261207.csv](../../../docs/data/sim_desk_sidearm_20261207.csv) |
 
-Gazebo の [狙いの表](boccia_manipulation/config/throw_table.yaml) はこの 3 ファイルから作っています。実機の記録も [docs/data](../../../docs/data/README.md) にあります。旧配置の測定は [過去の測定と学習結果](../../../docs/results.md) を参照してください。
+Gazebo の [狙いの表](boccia_manipulation/config/throw_table.yaml) はこの 3 ファイルから作っています。実機の記録も [docs/data](../../../docs/data/README.md) にあります。新旧の配置の違いは [測定と学習結果](../../../docs/results.md) を参照してください。
 
 ### ブラウザで操作する
 
@@ -57,19 +73,29 @@ ros2 launch boccia_bringup match_web.launch.py
 
 ### 学習した作戦を使う
 
-[MuJoCo の手順](../../../mujoco/README.md) で現行の 6 球用の方策を書き出します。`strategy:=learned` で起動する場合、`match_node` は既定で `boccia_game` のインストール先の `share/boccia_game/policies/strategy_v1.npz` を読みます。書き出した方策をこの名前でインストール先に置いてから Gazebo を起動します。
+リポジトリに [試合用の方針](boccia_game/policies/strategy_v1.npz) が入っています。2026 年 12 月 14 日に学習した 3 本のうち、seed 0 の `strategy_20261214_135446` です。初回は再学習もファイルのコピーも不要です。
+
+[ビルドと環境の読み込み](../../../README.md#ここから始める) を済ませたら、次のコマンドでモデルの配置を確認します。表示されない場合は、`boccia_game` をビルドしたワークスペースを読み込んでいるか確かめます。
+
+```bash
+ls "$(ros2 pkg prefix boccia_game)/share/boccia_game/policies/strategy_v1.npz"
+```
+
+ターミナル 1 で学習した作戦を指定します。
 
 ```bash
 ros2 launch boccia_bringup gazebo.launch.py strategy:=learned \
   scenario:="$(ros2 pkg prefix boccia_sim)/share/boccia_sim/config/scenario_match.yaml"
 ```
 
-画面は上と同じ Gazebo 用の設定で起動します。
+ターミナル 2 で `ros2 launch boccia_bringup match_web.launch.py use_look:=false use_sim_time:=true` を実行し、[試合画面](http://localhost:8080) を開きます。
+
+学習した狙いがコート外や到達範囲外なら、試合ノードはルールで選び直します。また、`auto` で `ensure_all_styles` が有効なときは、未使用の投げ方を優先します。MuJoCo での勝率を比較する場合は、[専用の評価手順](../../../mujoco/README.md#学習と評価) を使ってください。
 
 ## ボールの位置を確かめる
 
 - Gazebo は既定で球の位置を `/boccia/balls` に出します。`gazebo.launch.py camera:=true` ではシミュレーションのカメラ画像から検出し、正解の位置は `/boccia/balls_truth` に出します。
-- 実機では手首の RealSense D435 で見に行きます。`/boccia/look` を呼ぶと検出結果を `/boccia/seen_balls` に出します。今の見る姿勢は [plan_look_poses.py](../../../docs/tools/plan_look_poses.py) で計算した候補で、実機では未確認です。[実機の手順](../../../docs/real_robot.md) に従って動作を確認します。
+- 実機では手首の RealSense D435i で見に行きます。`/boccia/look` を呼ぶと検出結果を `/boccia/seen_balls` に出します。12 月 19 日の実機戦では、置き場の上とコート手前の 2 姿勢を使いました。姿勢の候補は [plan_look_poses.py](../../../docs/tools/plan_look_poses.py) で計算できます。[実機の手順](../../../docs/real_robot.md) に従って動作を確認します。
 - アームなしで画像処理だけを試すには、次のコマンドで合成画像を使います。検出結果を直接流す場合は `dummy_l0.launch.py with_arm:=false` を使います。
 
 ```bash
