@@ -51,7 +51,7 @@ ros2 launch boccia_bringup camera.launch.py
 chmod +x hsv_checker.py
 python3 hsv_checker.py
 ```
-ターミナル２は次回以降は下の行を実行すればいいです。
+ターミナル２は２回目以降は下の行のみを実行すればいいです。
 
 ## シミュレーションで動かす
 
