@@ -39,7 +39,7 @@ source ~/SpicyChickenCurry/ros2_ws/install/setup.bash
 
 ## check_hsv.py
 
-使い方
+# 起動方法
 
 ターミナル1
 ```bash
@@ -52,6 +52,10 @@ chmod +x hsv_checker.py
 python3 hsv_checker.py
 ```
 ターミナル２は２回目以降は下の行のみを実行すればいいです。
+
+ # 使い方
+
+起動した後に表示される画像をクリックするとその場所の最大・最小・平均HSV値や深度を表示します。
 
 ## シミュレーションで動かす
 
