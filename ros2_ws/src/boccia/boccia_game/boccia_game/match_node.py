@@ -167,8 +167,24 @@ class MatchNode(Node):
     def on_balls(self, msg: BallArray):
         self.balls = msg
 
+    def seen_balls(self):
+        """見えているボール. 試合中にジャックが見えないときは、最後に見たジャックを足す.
+
+        白いジャックは床の色に近く、影やほかの球の陰で見失いやすい. 一度見つけたジャックは、
+        その試合の間は覚えておき、見えなかったときは最後に見た位置にあるとみなす.
+        """
+        balls = list(self.balls.balls) if self.balls else []
+        if self.match is None:
+            return balls
+        jack = find_jack(balls)
+        if jack is not None:
+            self.match['last_jack'] = jack
+        elif self.match.get('last_jack') is not None:
+            balls.append(self.match['last_jack'])
+        return balls
+
     def publish_state(self):
-        balls = list(self.balls.balls) if self.balls and self.match is not None else []
+        balls = self.seen_balls() if self.match is not None else []
         robot_best = closest_distance(balls, self.robot_type, self.court_rect)
         human_best = closest_distance(balls, self.human_type, self.court_rect)
         leader, points = match_result(balls, self.robot_type, self.human_type, self.court_rect)
@@ -410,11 +426,15 @@ class MatchNode(Node):
         self.target_reason = None
         self.throw_style = None
         self.style_reason = None
-        balls = list(self.balls.balls) if self.balls else []
+        seen_jack = self.balls is not None and find_jack(list(self.balls.balls)) is not None
+        balls = self.seen_balls()
         jack = find_jack(balls)
         if jack is None:
             self.pause('ジャックボールが見つかりません')
             return
+        if not seen_jack:
+            self.get_logger().warn(
+                f'ジャックが見えないので、最後に見た位置 ({jack.position.x:.3f}, {jack.position.y:.3f}) を使います')
         if not inside_rect(jack.position.x, jack.position.y, self.court_rect):
             self.pause('ジャックがコートの外です。ジャックをコートの中央に戻して再開')
             return
@@ -703,7 +723,7 @@ class MatchNode(Node):
         self.say(reason)
 
     def finish(self, reason):
-        balls = list(self.balls.balls) if self.balls else []
+        balls = self.seen_balls()
         winner, points = match_result(balls, self.robot_type, self.human_type, self.court_rect)
         self.phase = 'finished'
         self.waiting_for = None
