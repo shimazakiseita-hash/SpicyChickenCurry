@@ -258,3 +258,22 @@ def test_arm_timeout_pauses_and_late_reply_is_ignored(match, operation, timeout,
         assert cancellations
     assert match.phase == 'paused'
     assert match.match['robot_throws'] == 0
+
+
+def test_remembers_jack_when_it_is_not_seen(match):
+    def ball(kind, x, y):
+        b = Ball(type=kind, confidence=1.0)
+        b.position.x, b.position.y = x, y
+        return b
+
+    match.match = {'robot_throws': 0}
+    match.balls = SimpleNamespace(balls=[ball(Ball.TYPE_JACK, 1.0, 0.0), ball(Ball.TYPE_RED, 0.9, 0.0)])
+    assert [b.type for b in match.seen_balls()] == [Ball.TYPE_JACK, Ball.TYPE_RED]
+    # 次に見たときはジャックが見えない → 最後に見た位置のジャックを足す
+    match.balls = SimpleNamespace(balls=[ball(Ball.TYPE_RED, 0.9, 0.0), ball(Ball.TYPE_BLUE, 1.1, 0.0)])
+    seen = match.seen_balls()
+    jacks = [b for b in seen if b.type == Ball.TYPE_JACK]
+    assert len(jacks) == 1 and jacks[0].position.x == pytest.approx(1.0)
+    # 試合の外 (match が None) では足さない
+    match.match = None
+    assert all(b.type != Ball.TYPE_JACK for b in match.seen_balls())
