@@ -13,6 +13,10 @@
 このリポジトリでの扱いは [README.md の「ライセンス」](README.md#ライセンス) を参照してください。
 `mujoco/models/crane_x7/` の MuJoCo モデルはこの URDF・メッシュから作ったものなので、同じ規約に従います。
 
+## そのほかの外部のコード
+
+- `ros2_ws/src/boccia/boccia_game/web/vendor/roslib.min.js`: [roslib.js](https://github.com/RobotWebTools/roslibjs)（BSD License）。試合の Web 画面が rosbridge 経由で ROS とやり取りするために、ビルド済みのファイルをそのまま置いている。ライセンス文は同じフォルダの `roslib-LICENSE`（削除しないこと）。
+
 ## ROS 2 Lyrical 向けの変更
 
 公式は Jazzy 向けで Lyrical ブランチが無いため、`crane_x7_ros` に次の修正を入れています。

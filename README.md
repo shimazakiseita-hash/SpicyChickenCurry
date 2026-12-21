@@ -136,6 +136,7 @@ ros2_ws/src/
 | 対象 | ライセンス |
 |---|---|
 | `ros2_ws/src/crane_x7_description/`（CRANE-X7 の URDF・メッシュ） | 株式会社アールティ **非商用使用許諾規約**（[LICENSE](ros2_ws/src/crane_x7_description/LICENSE)） |
-| `mujoco/models/crane_x7/`（上の URDF・メッシュから作った MuJoCo モデル） | 同上（元の規約に従う） |
+| `mujoco/models/crane_x7/`（上の URDF・メッシュから作った MuJoCo モデル） | 同上（元の規約に従う。[LICENSE](mujoco/models/crane_x7/LICENSE) は同じ規約の写し） |
 | `ros2_ws/src/crane_x7_ros/`、`ros2_ws/src/rt_manipulators_cpp_ros2/` | Apache License 2.0（株式会社アールティ） |
+| `ros2_ws/src/boccia/boccia_game/web/vendor/roslib.min.js`（Web 画面と ROS をつなぐ roslib.js） | BSD License（Worcester Polytechnic Institute ほか。[roslib-LICENSE](ros2_ws/src/boccia/boccia_game/web/vendor/roslib-LICENSE)） |
 | チームで作ったもの（`boccia/`、`crane_x7_rl/`、`mujoco/` のコードなど） | Apache License 2.0（[LICENSE](LICENSE)、各 `package.xml` にも記載） |
