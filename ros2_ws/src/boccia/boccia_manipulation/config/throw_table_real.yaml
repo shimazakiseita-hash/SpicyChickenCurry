@@ -10,9 +10,11 @@
 #   (実機と Gazebo は 2.0 rad/s で 0.90 m / 0.93 m とほぼ同じだった)
 # - 下投げ (テイクバック): Gazebo の値。実機は 2.0 rad/s で 0.45 m (Gazebo 0.67 m) で、短くなる
 # - サイドスロー: Gazebo の値。実機はボールが指を押し開いて左にずれる
-# - 実機で試していない速さを避けるため、下投げは 3.0 rad/s、サイドスローは 2.5 rad/s までにした
+# - 実機で試していない速さを避けるため、サイドスローは 2.5 rad/s までにした
+# - 下投げは 2.5 rad/s まで (2.5 は 2.0 と 3.0 の Gazebo の値の間をとった)。実機の加速 (move_ball_real.yaml の
+#   pendulum_accel 12) と引ける角度 0.27 rad では約 2.55 rad/s までしか出せず、3.0 は振る前に断られた (2026-12-21)
 # 実機で real_throw_sweep で測り、make_throw_table で作り直すこと。
-source: '暫定: Gazebo の表 + 実機の上投げ 2 点 (2026-12-20)。下投げ 3.0、サイドスロー 2.5 rad/s まで'
+source: '暫定: Gazebo の表 + 実機の上投げ 2 点 (2026-12-20)。下投げ 2.5、サイドスロー 2.5 rad/s まで'
 position: final
 entries:
 - {style: overhand, release_tilt: 0.0, speed: 1.0, forward: 0.5091, side: -0.0364, spread: 0.0019, count: 2}
@@ -21,7 +23,7 @@ entries:
 - {style: overhand, release_tilt: 0.0, speed: 2.5, forward: 1.2529, side: -0.0329, spread: 0.0559, count: 2}
 - {style: overhand, release_tilt: 0.0, speed: 3.0, forward: 1.4119, side: -0.0203, spread: 0.1146, count: 2}
 - {style: pendulum, release_tilt: -1.25, speed: 2.0, forward: 0.6655, side: -0.0116, spread: 0.0149, count: 2}
-- {style: pendulum, release_tilt: -1.25, speed: 3.0, forward: 0.8162, side: -0.0267, spread: 0.0224, count: 2}
+- {style: pendulum, release_tilt: -1.25, speed: 2.5, forward: 0.7409, side: -0.0192, spread: 0.0187, count: 2}
 - {style: sidearm, release_tilt: 0.0, speed: 1.5, forward: 0.5817, side: -0.7177, spread: 0.175, count: 2}
 - {style: sidearm, release_tilt: 0.0, speed: 2.0, forward: 0.8336, side: -0.7117, spread: 0.1747, count: 2}
 - {style: sidearm, release_tilt: 0.0, speed: 2.5, forward: 1.0686, side: -0.7124, spread: 0.1802, count: 2}
