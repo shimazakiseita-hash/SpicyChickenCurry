@@ -1,6 +1,6 @@
 # SpicyChickenCurry
 
-設計製作論実習３の 「SpicyChickenCurry 」チームのリポジトリです。
+設計製作論実習３の 「SpicyChickenCurry 」チームのリポジトリでboccia_perceptionのファイルの数値を変更し、check.hsv.425iのHSV値を調整するテストプログラムを加えたものです。
 
 ロボットアーム CRANE-X7 を ROS 2 Lyrical で動かすためのワークスペースです。
 MuJoCo で動作を学習し、Gazebo（シミュレーション）や実機で動かします。
@@ -36,6 +36,22 @@ colcon build --symlink-install
 source /opt/ros/lyrical/setup.bash
 source ~/SpicyChickenCurry/ros2_ws/install/setup.bash
 ```
+
+## check_hsv.py
+
+使い方
+
+ターミナル1
+```bash
+ros2 launch boccia_bringup camera.launch.py
+```
+
+ターミナル２
+```bash
+chmod +x hsv_checker.py
+python3 hsv_checker.py
+```
+ターミナル２は次回以降は下の行を実行すればいいです。
 
 ## シミュレーションで動かす
 
