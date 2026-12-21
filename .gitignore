@@ -35,3 +35,6 @@ docs/data/**/*.jpeg
 .aws/
 .codex/
 .pytest_cache/
+
+# MuJoCo の CRANE-X7 モデル (アールティの非商用使用許諾規約の URDF から作るので配らない。urdf_to_mjcf.py で各自作る)
+mujoco/models/crane_x7/

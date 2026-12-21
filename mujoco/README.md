@@ -5,8 +5,8 @@ MuJoCo ではミニボッチャの作戦と CRANE-X7 の到達動作を学習で
 ```
 mujoco/
 ├── models/crane_x7/
-│   ├── crane_x7.xml   # ロボット本体（urdf_to_mjcf.py で自動生成。手で編集しない）
-│   └── scene.xml      # 床・照明・目標表示つきのシーン（これを読み込む）
+│   ├── crane_x7.xml   # ロボット本体（urdf_to_mjcf.py で各自生成。git 管理外）
+│   └── scene.xml      # 床・照明・目標表示つきのシーン（同上。これを読み込む）
 ├── envs/
 │   ├── boccia_strategy.py  # ミニボッチャの試合環境
 │   └── crane_x7_reach.py  # 到達タスクの Gymnasium 環境
@@ -30,6 +30,16 @@ mujoco/
 ```bash
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+次に、CRANE-X7 のモデル（`models/crane_x7/crane_x7.xml` と `scene.xml`）を作ります。
+このモデルはアールティの URDF・メッシュ（非商用使用許諾規約）から作るので、git には入れていません。
+先に ROS のワークスペースをビルドしておきます（[README の 1.](../README.md#1-環境構築初回は数十分)）。
+
+```bash
+source /opt/ros/lyrical/setup.bash
+source ros2_ws/install/setup.bash
+.venv/bin/python mujoco/tools/urdf_to_mjcf.py
 ```
 
 `--system-site-packages` を付けるのは、同じ Python から ROS の `rclpy` なども使えるようにするためです。

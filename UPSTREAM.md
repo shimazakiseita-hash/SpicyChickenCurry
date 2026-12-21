@@ -1,6 +1,8 @@
 # 取り込んでいる外部パッケージ
 
-`ros2_ws/src` 以下の次のパッケージは、株式会社アールティ（rt-net）のリポジトリを `.git` なしでコピーしたものです。
+`ros2_ws/src` 以下の次のパッケージは、株式会社アールティ（rt-net）のリポジトリから取り込んだものです。
+`crane_x7_ros` と `rt_manipulators_cpp_ros2` は `.git` なしでコピーし、Lyrical などに合わせて修正しています。
+`crane_x7_description` は変更していないので、コピーせず **git のサブモジュール**にしています（下の表のコミットに固定。2026-12-21 から）。
 各ディレクトリの `LICENSE` と著作権表示はそのまま残しています（削除・改変しないこと）。
 
 | ディレクトリ | 元リポジトリ | ブランチ | コミット | ライセンス |
@@ -10,8 +12,9 @@
 | `rt_manipulators_cpp_ros2` | https://github.com/rt-net/rt_manipulators_cpp | ros2 | `537d5059fcda43ffc25379a36de1a8367244ddd4` | Apache License 2.0 |
 
 `crane_x7_description`（CRANE-X7 の URDF・メッシュ）だけは Apache ではなく、アールティの非商用使用許諾規約です。
+このリポジトリで規約の資料を配らないよう、サブモジュールにして、ファイルはアールティの公開リポジトリから各自が取得するようにしています。
 このリポジトリでの扱いは [README.md の「ライセンス」](README.md#ライセンス) を参照してください。
-`mujoco/models/crane_x7/` の MuJoCo モデルはこの URDF・メッシュから作ったものなので、同じ規約に従います。
+`mujoco/models/crane_x7/` の MuJoCo モデルはこの URDF・メッシュから作ったものなので、同じ規約に従います。同じ理由で git には入れず、各自 `mujoco/tools/urdf_to_mjcf.py` で作ります。
 
 ## そのほかの外部のコード
 
@@ -47,3 +50,12 @@
 3. `crane_x7_ros` の場合は `cd ros2_ws/src/crane_x7_ros && git apply ../../../docs/patches/crane_x7_ros-lyrical.patch` を試し、当たらない部分は手で直す
    （`rt_manipulators_cpp_ros2` の場合は `docs/patches/rt_manipulators-glibc-baudrate.patch` を同じように当てる）
 4. 上の表のコミットを更新する
+
+`crane_x7_description`（サブモジュール）を更新するときは、次のようにします。
+
+```bash
+cd ros2_ws/src/crane_x7_description
+git fetch && git checkout <新しいコミット>
+cd ../../..
+git add ros2_ws/src/crane_x7_description   # サブモジュールの指すコミットが変わる
+```

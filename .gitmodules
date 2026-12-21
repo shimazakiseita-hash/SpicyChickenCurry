@@ -1,0 +1,4 @@
+[submodule "ros2_ws/src/crane_x7_description"]
+	path = ros2_ws/src/crane_x7_description
+	url = https://github.com/rt-net/crane_x7_description
+	branch = jazzy

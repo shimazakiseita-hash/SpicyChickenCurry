@@ -38,9 +38,12 @@
 ROS 2 Lyrical と Gazebo をインストールします。まだリポジトリを取得していない場合は、次のコマンドで取得します。
 
 ```bash
-git clone https://github.com/shimazakiseita-hash/SpicyChickenCurry.git
+git clone --recursive https://github.com/shimazakiseita-hash/SpicyChickenCurry.git
 cd SpicyChickenCurry
 ```
+
+`--recursive` を付けると、CRANE-X7 の URDF・メッシュ（`ros2_ws/src/crane_x7_description`、アールティのリポジトリ）もサブモジュールとして一緒に取得します。
+付け忘れたときや、`crane_x7_description` が空のときは、リポジトリのルートで `git submodule update --init` を実行してください。
 
 リポジトリのルートで次を実行します。
 
@@ -118,7 +121,7 @@ export XDG_DATA_DIRS="$XDG_DATA_DIRS_VSCODE_SNAP_ORIG" XDG_CONFIG_DIRS="$XDG_CON
 
 ```
 ros2_ws/src/
-├── crane_x7_description/      # rt-net: URDF・メッシュ
+├── crane_x7_description/      # rt-net: URDF・メッシュ（サブモジュール）
 ├── crane_x7_ros/              # rt-net: 制御・MoveIt・Gazebo・サンプル（Lyrical 向けに修正済み）
 ├── rt_manipulators_cpp_ros2/  # rt-net: 実機制御ライブラリ
 ├── crane_x7_rl/               # チーム: MuJoCo で学習した方策を動かすノード
@@ -135,8 +138,8 @@ ros2_ws/src/
 
 | 対象 | ライセンス |
 |---|---|
-| `ros2_ws/src/crane_x7_description/`（CRANE-X7 の URDF・メッシュ） | 株式会社アールティ **非商用使用許諾規約**（[LICENSE](ros2_ws/src/crane_x7_description/LICENSE)） |
-| `mujoco/models/crane_x7/`（上の URDF・メッシュから作った MuJoCo モデル） | 同上（元の規約に従う。[LICENSE](mujoco/models/crane_x7/LICENSE) は同じ規約の写し） |
+| `ros2_ws/src/crane_x7_description/`（CRANE-X7 の URDF・メッシュ） | 株式会社アールティ **非商用使用許諾規約**（サブモジュール。ファイルはこのリポジトリには入っておらず、[rt-net/crane_x7_description](https://github.com/rt-net/crane_x7_description) から取得する。規約は取得後の `LICENSE`） |
+| `mujoco/models/crane_x7/`（上の URDF・メッシュから作った MuJoCo モデル） | 同上（元の規約に従う）。このリポジトリには入れず、各自 `urdf_to_mjcf.py` で作る（[mujoco/README.md](mujoco/README.md#セットアップ)） |
 | `ros2_ws/src/crane_x7_ros/`、`ros2_ws/src/rt_manipulators_cpp_ros2/` | Apache License 2.0（株式会社アールティ） |
 | `ros2_ws/src/boccia/boccia_game/web/vendor/roslib.min.js`（Web 画面と ROS をつなぐ roslib.js） | BSD License（Worcester Polytechnic Institute ほか。[roslib-LICENSE](ros2_ws/src/boccia/boccia_game/web/vendor/roslib-LICENSE)） |
 | チームで作ったもの（`boccia/`、`crane_x7_rl/`、`mujoco/` のコードなど） | Apache License 2.0（[LICENSE](LICENSE)、各 `package.xml` にも記載） |
